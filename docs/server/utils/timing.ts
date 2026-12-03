@@ -1,7 +1,6 @@
-import type { H3Event } from 'h3'
+import type { RequestEvent } from 'nuxt/server'
 
-export function recordDocsTiming(event: H3Event, name: string, started: number) {
-    const previous = getResponseHeader(event, 'server-timing')
+export function recordDocsTiming(event: Pick<RequestEvent, 'res'>, name: string, started: number) {
     const metric = `${name};dur=${(performance.now() - started).toFixed(1)}`
-    setResponseHeader(event, 'server-timing', previous ? `${String(previous)}, ${metric}` : metric)
+    event.res.headers.append('server-timing', metric)
 }

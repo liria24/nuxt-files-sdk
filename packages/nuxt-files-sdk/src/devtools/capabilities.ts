@@ -33,6 +33,7 @@ export const filesDevtoolsCapabilities = (caps: AdapterCapabilities): AdapterCap
         supported: caps.signedUrl.supported,
         expiry: caps.signedUrl.expiry,
         disposition: caps.signedUrl.disposition,
+        ...(typeof caps.signedUrl.contentType === 'boolean' ? { contentType: caps.signedUrl.contentType } : {}),
         ...(caps.signedUrl.maxExpiresIn === undefined ? {} : { maxExpiresIn: caps.signedUrl.maxExpiresIn }),
     },
     uploadProgress: caps.uploadProgress,
