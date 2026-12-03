@@ -25,7 +25,7 @@ const makePackage = async (root: string, name: string, version: string, exports:
 }
 afterAll(() => Promise.all(directories.map((directory) => rm(directory, { recursive: true, force: true }))))
 
-test('[RESOLVE-001] resolves the owned SDK and respects public export conditions without logging', async () => {
+test('resolves the owned SDK and respects public export conditions without logging', async () => {
     const root = await mkdtemp(resolve(tmpdir(), 'files 解決 '))
     directories.push(root)
     const owner = resolve(root, 'node_modules/nuxt-files-sdk')

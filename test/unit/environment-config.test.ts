@@ -93,7 +93,7 @@ test.each(['config', 'adapter'])('provider switches still replace config in a st
     })
 })
 
-test('[CFG-011] named environments override one storage and add environment-only names', async () => {
+test('named environments override one storage and add environment-only names', async () => {
     const config = (await load(
         `export default {
       storage: { uploads: { adapter: 'memory' }, archive: { adapter: 'memory' } },

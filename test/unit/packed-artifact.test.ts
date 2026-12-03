@@ -7,7 +7,7 @@ import { expect, test } from 'vite-plus/test'
 
 import { verifyPackedArtifact } from '../../scripts/verify-packed-artifact'
 
-test('[ARCHIVE-001] downloaded archive integrity rejects mutation and malformed expected digests', async () => {
+test('downloaded archive integrity rejects mutation and malformed expected digests', async () => {
     const directory = await mkdtemp(resolve(tmpdir(), 'files-archive-digest-'))
     const path = resolve(directory, 'archive.tgz')
     try {

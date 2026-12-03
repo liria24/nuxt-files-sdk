@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test'
 
 import { synchronizeOptionalPeers } from '../../scripts/sync-optional-peers'
 
-test('[PEER-001] synchronizes upstream optional peers without rewriting independent dependencies', () => {
+test('synchronizes upstream optional peers without rewriting independent dependencies', () => {
     const manifest = {
         name: 'nuxt-files-sdk',
         version: '1.0.0',

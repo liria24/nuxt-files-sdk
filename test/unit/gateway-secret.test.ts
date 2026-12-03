@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vite-plus/test'
 
 import { resolveGatewaySecret } from '../../packages/nuxt-files-sdk/src/runtime/gateway-secret'
 
-test('[SECRET-001] runtime Gateway secret precedence is route, environment, then purpose derivation', async () => {
+test('runtime Gateway secret precedence is route, environment, then purpose derivation', async () => {
     const derive = vi.fn<() => Promise<string>>().mockResolvedValue('derived')
     expect(await resolveGatewaySecret('route', 'environment', derive)).toBe('route')
     expect(await resolveGatewaySecret(undefined, 'environment', derive)).toBe('environment')

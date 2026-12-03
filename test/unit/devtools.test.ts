@@ -68,7 +68,7 @@ const fakeDevtoolsContext = () => {
 }
 
 describe('Nuxt DevTools integration', () => {
-    test('[DEV-001][SEC-004] follows Nuxt defaults while file writes support explicit opt-out', () => {
+    test('follows Nuxt defaults while file writes support explicit opt-out', () => {
         expect(shouldEnableFilesDevtools(true, true, undefined)).toBe(true)
         expect(shouldEnableFilesDevtools(true, {}, undefined)).toBe(true)
         expect(shouldEnableFilesDevtools(true, true, {})).toBe(true)
@@ -90,7 +90,7 @@ describe('Nuxt DevTools integration', () => {
         expect(filesDevtoolsOperations(false)).not.toContain('delete')
     })
 
-    test('[DEV-003] v4 registers only the native DevFrame-ready host', async () => {
+    test('v4 registers only the native DevFrame-ready host', async () => {
         const { hooks, nuxt } = fakeNuxt()
         setupNuxtV4Devtools(nuxt, { write: true, maxUploadSize: 10, tokenSecret: 'test-secret' })
         expect([...hooks.keys()]).toEqual(['devtools:ready'])
@@ -142,7 +142,7 @@ describe('Nuxt DevTools integration', () => {
         )
     })
 
-    test('[SEC-004] read-only DevFrame ignores write failure events', async () => {
+    test('read-only DevFrame ignores write failure events', async () => {
         const { context, rpcDefinitions } = fakeDevtoolsContext()
         await createFilesDevframe({
             write: false,

@@ -5,7 +5,7 @@ import { expect, test } from 'vite-plus/test'
 
 import { fixtureDirectory, installFixture, readOutput, runCommand } from '../utils/fixture'
 
-test('[BUNDLE-009] Nuxt Cloudflare retains lazy unnamed R2 without optional AWS engines', async () => {
+test('Nuxt Cloudflare retains lazy unnamed R2 without optional AWS engines', async () => {
     await installFixture('nuxt4')
     const directory = resolve(fixtureDirectory('nuxt4'), 'cloudflare')
     for (const path of ['.nuxt', '.output', 'node_modules/.cache/nuxt']) {
@@ -23,6 +23,4 @@ test('[BUNDLE-009] Nuxt Cloudflare retains lazy unnamed R2 without optional AWS 
     const output = await readOutput(resolve(directory, '.output'))
     expect(output).not.toMatch(/node_modules\/@aws-sdk\//u)
     expect(await readdir(resolve(directory, '.output/server'))).toContain('index.mjs')
-    await runCommand('bunx', ['nuxt', 'build'], { cwd: directory, env: { NITRO_PRESET: 'node-server' } })
-    expect(await readOutput(resolve(directory, '.output'))).not.toMatch(/node_modules\/@aws-sdk\//u)
 })

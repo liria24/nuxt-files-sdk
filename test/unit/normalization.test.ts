@@ -7,7 +7,7 @@ import * as runtime from '../../packages/nuxt-files-sdk/src/runtime'
 import { FilesRegistry } from '../../packages/nuxt-files-sdk/src/runtime/registry'
 
 describe('normalized configuration', () => {
-    test('[CFG-013] provider selection and runtime reject the same invalid storage structure', () => {
+    test('provider selection and runtime reject the same invalid storage structure', () => {
         for (const config of [
             null,
             [],
@@ -30,7 +30,7 @@ describe('normalized configuration', () => {
         expect(new FilesRegistry(config, { factories: { memory } }).get().adapter.name).toBe('memory')
     })
 
-    test('[RUNTIME-005] resolves cached entries without reading configuration again', () => {
+    test('resolves cached entries without reading configuration again', () => {
         const enumerate = vi.fn<() => string[]>(() => Reflect.ownKeys(storages) as string[])
         const resolver = vi.fn<() => object>(() => ({}))
         const storages: Record<string, StorageConfig> = Object.fromEntries(
@@ -50,7 +50,7 @@ describe('normalized configuration', () => {
         expect(registry.inspect().storages.at(-1)?.adapter).toBe('memory')
     })
 
-    test('[API-004] runtime exports only the public accessor', () => {
+    test('runtime exports only the public accessor', () => {
         expect(Object.keys(runtime)).toEqual(['useServerFiles', 'syncFiles', 'transferFiles'])
     })
 })

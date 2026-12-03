@@ -8,7 +8,7 @@ import type { DependencyRequirement } from '../../packages/nuxt-files-sdk/src/in
 import { diagnoseDependencies, reportDependencyIssues } from '../../packages/nuxt-files-sdk/src/integration/diagnostics'
 import type { PackageInfo } from '../../packages/nuxt-files-sdk/src/integration/resolve'
 
-test('[DEP-003] diagnoses from the SDK importer silently and only reports changed, confirmed failures', async () => {
+test('diagnoses from the SDK importer silently and only reports changed, confirmed failures', async () => {
     const root = await mkdtemp(resolve(tmpdir(), 'files-diagnostics-'))
     const manifestPath = resolve(root, 'package.json')
     const sdk: PackageInfo = {

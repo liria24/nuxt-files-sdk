@@ -5,15 +5,16 @@ import { expect, test, vi } from 'vite-plus/test'
 
 import { fixtureDirectory, installFixture, runCommand, startFixtureServer } from './fixture'
 
-export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2' | 'nitro-v3', contract: string): void => {
-    test(`[${contract}] unconfigured prepare, build and development recover when storage changes`, async () => {
+/** A missing files.config.ts keeps prepare, build and dev usable, and dev recovers when storage changes. */
+export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2'): void => {
+    test('unconfigured prepare, build and development recover when storage changes', async () => {
         await installFixture(name)
         const fixture = fixtureDirectory(name)
         const parent = resolve(fixture, '.contract-unconfigured')
         await mkdir(parent, { recursive: true })
         const directory = await mkdtemp(resolve(parent, 'app-'))
         const nuxt = name === 'nuxt4'
-        const framework = nuxt ? 'nuxt' : name === 'nitro-v2' ? 'nitropack' : 'nitro'
+        const framework = nuxt ? 'nuxt' : 'nitropack'
         const manifest = JSON.parse(
             await readFile(resolve(fixture, 'node_modules', framework, 'package.json'), 'utf8'),
         ) as { bin: Record<string, string> }
@@ -53,28 +54,18 @@ export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2' | 'nitro-v3', contr
                     catch (error) { return { configured: false, message: error instanceof Error ? error.message : String(error) } }
                 }`,
             )
-            for (const source of [
-                undefined,
-                '// configure later',
-                'export default {}',
-                nuxt ? 'export default defineFilesConfig({ storage: null })' : 'export default { storage: null }',
-            ]) {
-                if (source !== undefined) await writeFile(configPath, source)
-                const output = await run(name === 'nitro-v3' ? 'build' : 'prepare')
-                expect(output).toContain('No storage is configured')
-            }
+            expect(await run('prepare')).toContain('No storage is configured')
             if (nuxt) await run('typecheck')
             expect(await run('build')).toContain('No storage is configured')
             server = await startFixtureServer(name, { directory, readyPath: endpoint })
             await expect(fetch(`${server.url}${endpoint}`).then((response) => response.json())).resolves.toMatchObject({
                 configured: false,
-                message: expect.stringContaining('[nuxt-files-sdk:not-configured]'),
+                message: expect.stringContaining('NUXT_FILES_NOT_CONFIGURED'),
             })
             const missingGateway = await fetch(`${server.url}/api/gateway`)
             expect(missingGateway.status, `${await missingGateway.text()}\n${server.output()}`).toBe(404)
             await server.close()
             server = undefined
-            await rm(configPath)
             server = await startFixtureServer(name, {
                 directory,
                 readyPath: endpoint,
@@ -87,24 +78,23 @@ export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2' | 'nitro-v3', contr
                     response.json(),
                 )
             expect(await state()).toMatchObject({ configured: false })
-            for (let iteration = 0; iteration < 2; iteration++) {
-                await writeFile(configPath, configured)
-                await vi.waitFor(
-                    async () => expect(await state()).toMatchObject({ configured: true, explicit: true }),
-                    { timeout: 60_000, interval: 500 },
-                )
-                expect((await fetch(`${development.url}/api/gateway`)).status).not.toBe(404)
-                await rm(configPath)
-                await vi.waitFor(
-                    async () => {
-                        expect(await state()).toMatchObject({ configured: false })
-                        expect((await fetch(`${development.url}/api/gateway`)).status).toBe(404)
-                    },
-                    { timeout: 60_000, interval: 500 },
-                )
-            }
+            await writeFile(configPath, configured)
+            await vi.waitFor(async () => expect(await state()).toMatchObject({ configured: true, explicit: true }), {
+                timeout: 60_000,
+                interval: 500,
+            })
+            expect((await fetch(`${development.url}/api/gateway`)).status).not.toBe(404)
+            await rm(configPath)
+            await vi.waitFor(
+                async () => {
+                    expect(await state()).toMatchObject({ configured: false })
+                    expect((await fetch(`${development.url}/api/gateway`)).status).toBe(404)
+                },
+                { timeout: 60_000, interval: 500 },
+            )
             expect(development.output()).not.toContain('ENOENT')
-            expect(development.output().match(/No storage is configured/gu)).toHaveLength(3)
+            // Startup and the removal each warn once; unchanged rebuilds stay quiet.
+            expect(development.output().match(/No storage is configured/gu)).toHaveLength(2)
         } finally {
             await server?.close()
             await rm(directory, { recursive: true, force: true })

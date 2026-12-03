@@ -11,7 +11,7 @@ const client = () => ({
 })
 
 describe('DevTools file browser', () => {
-    test('[DEV-006] stale capabilities, listings, and failures cannot update a different location', async () => {
+    test('stale capabilities, listings, and failures cannot update a different location', async () => {
         const a = client(),
             b = client()
         const capabilities = Promise.withResolvers<AdapterCapabilities>()
@@ -51,7 +51,7 @@ describe('DevTools file browser', () => {
         expect(await failure).toBeUndefined()
     })
 
-    test('[DEV-007] pages use cursors and reset on navigation, refresh, and writes', async () => {
+    test('pages use cursors and reset on navigation, refresh, and writes', async () => {
         const files = client()
         files.list.mockResolvedValue({ items: [], cursor: 'page-2' })
         const browser = new FilesBrowser(() => files as unknown as FilesClient)
@@ -95,7 +95,7 @@ describe('DevTools file browser', () => {
         expect(browser.hasPrevious).toBe(false)
     })
 
-    test('[DEV-008] operations keep their client and cannot refresh a newly selected storage', async () => {
+    test('operations keep their client and cannot refresh a newly selected storage', async () => {
         const a = client(),
             b = client()
         const completion = Promise.withResolvers<void>()

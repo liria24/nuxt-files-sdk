@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vite-plus/test'
 
 import { withFilesTask } from '../../packages/nuxt-files-sdk/src/integration/terminal'
 
-test('[CLI-001] short work is quiet and long work ends its task on success and failure', async () => {
+test('short work is quiet and long work ends its task on success and failure', async () => {
     vi.useFakeTimers()
     const stop = vi.fn<(message?: string, outcome?: 'success' | 'failure') => void>()
     const terminal = {

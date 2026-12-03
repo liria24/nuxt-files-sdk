@@ -13,7 +13,7 @@ const dependencies = (adapter: string, config: unknown, preset = 'node-server') 
         subpathDependencies(resolveOwnedSdk(), `files-sdk/${adapter}`),
     )
 
-test('[DEP-002] adapter import assumptions match the owned SDK, including injected-client paths', () => {
+test('adapter import assumptions match the owned SDK, including injected-client paths', () => {
     const sdk = resolveOwnedSdk()
     for (const adapter of PROVIDER_NAMES) {
         for (const requirement of subpathDependencies(sdk, `files-sdk/${adapter}`)) {
@@ -27,7 +27,7 @@ test('[DEP-002] adapter import assumptions match the owned SDK, including inject
     expect(subpathDependencies(sdk, 'files-sdk/vue').map((entry) => entry.dependency)).toEqual(['vue'])
 })
 
-test('[DEP-001] covers every native adapter and preserves known imports alongside runtime uncertainty', () => {
+test('covers every native adapter and preserves known imports alongside runtime uncertainty', () => {
     const resolver = vi.fn<() => { client: string }>(() => ({ client: 'fetch' }))
     expect(dependencies('r2', resolver).every((value) => value.necessity === 'unknown')).toBe(true)
     expect(dependencies('s3', resolver).filter((value) => value.necessity === 'required')).toHaveLength(3)
