@@ -22,8 +22,10 @@ afterAll(async () => {
 })
 
 describe('FilesRegistry', () => {
-    test('[ERR-001] exposes stable invalid, unknown, and required-name error codes', () => {
-        expect(() => new FilesRegistry({ storage: {} }, { factories })).toThrow('[nuxt-files-sdk:invalid-config]')
+    test('exposes stable invalid, unknown, and required-name error codes', () => {
+        expect(() => new FilesRegistry({ storage: {} }, { factories })).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_INVALID_CONFIG' }),
+        )
         const registry = new FilesRegistry(
             {
                 storage: {
@@ -34,15 +36,19 @@ describe('FilesRegistry', () => {
             { factories },
         )
         expect(() => registry.get('missing' as 'blob')).toThrow(
-            '[nuxt-files-sdk:unknown-storage] Unknown storage "missing"',
+            expect.objectContaining({ code: 'NUXT_FILES_UNKNOWN_STORAGE', message: 'Unknown storage "missing".' }),
         )
-        expect(() => (registry.get as unknown as () => unknown)()).toThrow('[nuxt-files-sdk:storage-name-required]')
+        expect(() => (registry.get as unknown as () => unknown)()).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_STORAGE_NAME_REQUIRED' }),
+        )
         for (const name of ['toString', '__proto__']) {
-            expect(() => registry.get(name as 'blob')).toThrow('[nuxt-files-sdk:unknown-storage]')
+            expect(() => registry.get(name as 'blob')).toThrow(
+                expect.objectContaining({ code: 'NUXT_FILES_UNKNOWN_STORAGE' }),
+            )
         }
     })
 
-    test('[CFG-004] preserves plugins and hooks on resolved storage', async () => {
+    test('preserves plugins and hooks on resolved storage', async () => {
         const onAction = vi.fn<(event: unknown) => void>()
         const files = new FilesRegistry(
             defineFilesConfig({
@@ -61,7 +67,7 @@ describe('FilesRegistry', () => {
         expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ type: 'upload' }))
     })
 
-    test('[CFG-012] passes native constructor options through unchanged', async () => {
+    test('passes native constructor options through unchanged', async () => {
         const signal = new AbortController().signal
         const files = new FilesRegistry(
             defineFilesConfig({
@@ -82,7 +88,7 @@ describe('FilesRegistry', () => {
         expect(files.defaults).toEqual({ retries: { max: 2, backoff: expect.any(Function) }, signal, timeout: 250 })
     })
 
-    test('[SEC-002] reports only a secret-free snapshot', () => {
+    test('reports only a secret-free snapshot', () => {
         const secret = 'NUXT_FILES_TEST_SECRET_123456'
         const registry = new FilesRegistry(
             defineFilesConfig({
@@ -111,7 +117,7 @@ describe('FilesRegistry', () => {
         expect(JSON.stringify(registry.inspect())).not.toMatch(/secret-bucket|NUXT_FILES_TEST_SECRET_123456/)
     })
 
-    test('[CFG-002] unnamed access is exclusive to a single storage', () => {
+    test('unnamed access is exclusive to a single storage', () => {
         const single = new FilesRegistry(
             { storage: { adapter: 'fs', config: { root: '.data/test-files' } } },
             { factories },
@@ -127,17 +133,19 @@ describe('FilesRegistry', () => {
             },
             { factories },
         )
-        expect(() => (named.get as unknown as () => unknown)()).toThrow('storage-name-required')
+        expect(() => (named.get as unknown as () => unknown)()).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_STORAGE_NAME_REQUIRED' }),
+        )
     })
 
-    test('[API-001][RUNTIME-001] public access is synchronous and memoized', () => {
+    test('public access is synchronous and memoized', () => {
         configureFiles({ storage: { adapter: 'fs', config: { root: '.data/test-files' } } }, { factories })
         const first = useServerFiles()
         expect(first).not.toBeInstanceOf(Promise)
         expect(first).toBe(useServerFiles())
     })
 
-    test('[RUNTIME-002] named storages initialize independently', () => {
+    test('named storages initialize independently', () => {
         const registry = new FilesRegistry(
             {
                 storage: {
@@ -201,7 +209,9 @@ describe('FilesRegistry', () => {
             },
             { factories: {} },
         )
-        expect(() => registry.resolveAdapter('first')).toThrow('[nuxt-files-sdk:circular-initialization]')
+        expect(() => registry.resolveAdapter('first')).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_CIRCULAR_INITIALIZATION' }),
+        )
     })
 
     test('detects a plugin resolver cycle through another storage', () => {
@@ -218,7 +228,9 @@ describe('FilesRegistry', () => {
             },
             { factories: {} },
         )
-        expect(() => registry.get('uploads' as never)).toThrow('[nuxt-files-sdk:circular-initialization]')
+        expect(() => registry.get('uploads' as never)).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_CIRCULAR_INITIALIZATION' }),
+        )
     })
 
     test('delegates sync and transfer between names and native Files instances', async () => {
@@ -235,7 +247,7 @@ describe('FilesRegistry', () => {
         )
     })
 
-    test('[RUNTIME-003] a construction failure is retried', () => {
+    test('a construction failure is retried', () => {
         let attempts = 0
         const registry = new FilesRegistry(
             { storage: { adapter: 'fs', config: { root: '.data/test-files' } } },
@@ -258,22 +270,22 @@ describe('FilesRegistry', () => {
         expect(attempts).toBe(2)
     })
 
-    test('[RUNTIME-004] rejects async and circular config resolution', () => {
+    test('rejects async and circular config resolution', () => {
         const asyncRegistry = new FilesRegistry(
             { storage: { adapter: 'fs', config: (() => Promise.resolve({ root: '.data/test-files' })) as never } },
             { factories },
         )
-        expect(() => asyncRegistry.get()).toThrow('[nuxt-files-sdk:async-config]')
+        expect(() => asyncRegistry.get()).toThrow(expect.objectContaining({ code: 'NUXT_FILES_ASYNC_CONFIG' }))
 
         let circular!: FilesRegistry
         circular = new FilesRegistry(
             { storage: { adapter: 'fs', config: () => (circular.get(), { root: '.data/test-files' }) } },
             { factories },
         )
-        expect(() => circular.get()).toThrow('[nuxt-files-sdk:circular-initialization]')
+        expect(() => circular.get()).toThrow(expect.objectContaining({ code: 'NUXT_FILES_CIRCULAR_INITIALIZATION' }))
     })
 
-    test('[RUNTIME-003] retries failed plugin resolution while retaining the successful adapter', () => {
+    test('retries failed plugin resolution while retaining the successful adapter', () => {
         const factory = vi.fn<typeof memory>(() => memory())
         const plugins = vi
             .fn<() => []>()
@@ -290,7 +302,7 @@ describe('FilesRegistry', () => {
         expect(registry.inspect().diagnostics).toEqual([])
     })
 
-    test('[HOOK-001] runs user then bridge hooks without changing operation results', async () => {
+    test('runs user then bridge hooks without changing operation results', async () => {
         const order: string[] = []
         const bridgeCalled = Promise.withResolvers<void>()
         const files = new FilesRegistry(

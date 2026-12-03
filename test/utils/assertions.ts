@@ -20,3 +20,16 @@ export const assertGatewayListing = async (
     const result = (await response.json()) as { items: { key: string }[] }
     expect(result.items.map((item) => item.key)).toEqual(keys)
 }
+
+/** Built-in Files SDK plugins that no fixture imports. */
+const unusedPlugins = ['audit', 'cache', 'compression', 'encryption', 'failover', 'tiering', 'tracing', 'usage', 'zip']
+
+/** A deployment output contains only the selected providers, plugins and runtime graph. */
+export const expectLeanOutput = (runtime: string, paths: string[], forbidden: string[] = []): void => {
+    expect(paths.filter((path) => /node_modules\/(?:@aws-sdk|@azure|@google-cloud)\//u.test(path))).toEqual([])
+    for (const plugin of unusedPlugins) {
+        expect(runtime, plugin).not.toMatch(new RegExp(`name:\\s*["'\`]${plugin}["'\`]`, 'u'))
+        expect(paths.filter((path) => path.includes(`files-sdk/dist/${plugin}/`))).toEqual([])
+    }
+    for (const value of forbidden) expect(runtime.includes(value), value).toBe(false)
+}

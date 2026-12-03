@@ -28,7 +28,7 @@ describe('Packed artifact', () => {
         delete process.env.NUXT_AWS_SECRET_ACCESS_KEY
         if (packed) await rm(packed.directory, { recursive: true, force: true })
     })
-    test('[PKG-001][PKG-002] tarball contains only the declared release files', () => {
+    test('tarball contains only the declared release files', () => {
         for (const required of [
             'package/package.json',
             'package/LICENSE',
@@ -51,7 +51,7 @@ describe('Packed artifact', () => {
         }
     })
 
-    test('[PKG-003] packed public exports and dependency boundary are exact', async () => {
+    test('packed public exports and dependency boundary are exact', async () => {
         const packageJson = JSON.parse(
             await readFile(resolve(packed.directory, 'extracted/package/package.json'), 'utf8'),
         ) as {
@@ -87,18 +87,18 @@ describe('Packed artifact', () => {
         expect(JSON.stringify(packageJson.dependencies)).not.toMatch(/@aws-sdk|@azure|@google-cloud/u)
     })
 
-    test('[SEC-003] packed artifact contains no fixture secret', () => {
+    test('packed artifact contains no fixture secret', () => {
         expect(extractedOutput).not.toContain(secret)
     })
 
-    test('[PKG-005] publint and ATTW inspect the exact tarball', async () => {
+    test('publint and ATTW inspect the exact tarball', async () => {
         await expect(runCommand('bun', ['x', '--no-install', 'publint', packed.tarball])).resolves.toBeTypeOf('string')
         await expect(
             runCommand('bun', ['x', '--no-install', 'attw', packed.tarball, '--profile', 'esm-only']),
         ).resolves.toBeTypeOf('string')
     })
 
-    test('[REL-001] artifact verification never rebuilds or mutates the archive', async () => {
+    test('artifact verification never rebuilds or mutates the archive', async () => {
         expect(
             createHash('sha256')
                 .update(await readFile(packed.tarball))

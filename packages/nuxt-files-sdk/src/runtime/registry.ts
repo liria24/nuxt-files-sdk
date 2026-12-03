@@ -13,6 +13,7 @@ import type { FilesConfig, StorageBranches, StorageConfig, StorageNames } from '
 import { filesDevtoolsCapabilities } from '../devtools/capabilities'
 import type { FilesDevtoolsDiagnosticCode } from '../devtools/diagnostics'
 import type { DependencyDiagnostic } from '../integration/diagnostics'
+import { runtimeDiagnostics } from './diagnostics'
 import { normalizeFilesConfig, type StorageEntry } from './normalize'
 import type { ProviderFactories } from './provider-types'
 
@@ -171,10 +172,10 @@ export class FilesRegistry<const C extends FilesConfig = FilesConfig> {
 
     #entry(name?: string): RegistryEntry {
         if (name === undefined && !this.#entries.has(undefined)) {
-            throw new Error('[nuxt-files-sdk:storage-name-required] A storage name is required.')
+            throw runtimeDiagnostics.NUXT_FILES_STORAGE_NAME_REQUIRED()
         }
         const entry = this.#entries.get(name)
-        if (!entry) throw new Error(`[nuxt-files-sdk:unknown-storage] Unknown storage "${name}".`)
+        if (!entry) throw runtimeDiagnostics.NUXT_FILES_UNKNOWN_STORAGE({ name })
         return entry
     }
 
@@ -196,23 +197,21 @@ export class FilesRegistry<const C extends FilesConfig = FilesConfig> {
     }
 
     #circular(name?: string): Error {
-        return new Error(
-            `[nuxt-files-sdk:circular-initialization] Circular storage dependency${name ? ` at "${name}"` : ''}.`,
-        )
+        return runtimeDiagnostics.NUXT_FILES_CIRCULAR_INITIALIZATION({ name })
     }
 
     #createAdapter({ storage: selected }: StorageEntry): Adapter {
         const factory = typeof selected.adapter === 'string' ? this.#factories[selected.adapter] : selected.adapter
         if (!factory) {
-            throw new Error(
-                `[nuxt-files-sdk:adapter-not-generated] Adapter "${typeof selected.adapter === 'string' ? selected.adapter : 'custom'}" is not available in this build.`,
-            )
+            throw runtimeDiagnostics.NUXT_FILES_ADAPTER_NOT_GENERATED({
+                adapter: typeof selected.adapter === 'string' ? selected.adapter : 'custom',
+            })
         }
         const environment = typeof selected.adapter === 'string' ? (this.#environment[selected.adapter] ?? []) : []
         return withNuxtEnvironment(environment, () => {
             const input = typeof selected.config === 'function' ? selected.config() : selected.config
             if (input && typeof input === 'object' && 'then' in input) {
-                throw new Error('[nuxt-files-sdk:async-config] Storage config functions must be synchronous.')
+                throw runtimeDiagnostics.NUXT_FILES_ASYNC_CONFIG()
             }
             const value =
                 selected.adapter === 's3'

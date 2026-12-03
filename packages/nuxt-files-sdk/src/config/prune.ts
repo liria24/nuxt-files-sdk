@@ -2,6 +2,8 @@ import { dirname, resolve } from 'node:path'
 
 import { parseSync, type Node, type ObjectPropertyKind } from 'oxc-parser'
 
+import { diagnostics } from '../diagnostics'
+
 const unwrap = (node: Node): Node =>
     node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression' || node.type === 'ParenthesizedExpression'
         ? unwrap(node.expression)
@@ -19,11 +21,11 @@ const keyOf = (node: ObjectPropertyKind): string | undefined =>
 export const pruneFilesConfigSource = (source: string, configPath: string, environments: readonly string[]): string => {
     const parsed = parseSync(configPath, source, { sourceType: 'module', lang: 'ts' })
     if (parsed.errors.length > 0) {
-        throw new Error(`[nuxt-files-sdk:invalid-config] ${parsed.errors[0]!.message}`)
+        throw diagnostics.NUXT_FILES_CONFIG_SOURCE({ reason: parsed.errors[0]!.message })
     }
     const body = parsed.program.body
     const exported = body.find((node) => node.type === 'ExportDefaultDeclaration')?.declaration
-    if (!exported) throw new Error('[nuxt-files-sdk:invalid-config] files.config.ts needs a default export.')
+    if (!exported) throw diagnostics.NUXT_FILES_CONFIG_SOURCE({ reason: 'files.config.ts needs a default export.' })
     let root = unwrap(exported)
     if (root.type === 'CallExpression') root = unwrap(root.arguments[0] ?? root)
     if (root.type === 'Identifier') {
@@ -35,7 +37,9 @@ export const pruneFilesConfigSource = (source: string, configPath: string, envir
     }
     if (root.type === 'CallExpression') root = unwrap(root.arguments[0] ?? root)
     if (root.type !== 'ObjectExpression') {
-        throw new Error('[nuxt-files-sdk:invalid-config] The default Files config must be a static object literal.')
+        throw diagnostics.NUXT_FILES_CONFIG_SOURCE({
+            reason: 'The default Files config must be a static object literal.',
+        })
     }
     const edits: Array<{ start: number; end: number; text: string }> = []
     const active = new Set(environments)
@@ -45,7 +49,7 @@ export const pruneFilesConfigSource = (source: string, configPath: string, envir
         if (key === '$env' && property.type === 'Property') {
             const env = unwrap(property.value)
             if (env.type !== 'ObjectExpression')
-                throw new Error('[nuxt-files-sdk:invalid-config] $env must be an object.')
+                throw diagnostics.NUXT_FILES_CONFIG_SOURCE({ reason: '$env must be an object.' })
             for (const entry of env.properties) {
                 if (!active.has(keyOf(entry) ?? '')) edits.push({ start: entry.start, end: entry.end, text: '...{}' })
             }

@@ -27,7 +27,7 @@ test.each([
     'export default { storage: undefined }',
     'export default { storage: null }',
     'export default { storage: {} }',
-])('[CFG-014] missing or empty configuration is inactive: %s', async (source) => {
+])('missing or empty configuration is inactive: %s', async (source) => {
     const configPath = await configFile(source)
     const onUnconfigured = vi.fn<() => void>()
     const options = {
@@ -41,7 +41,7 @@ test.each([
     expect(onUnconfigured).toHaveBeenCalledTimes(2)
 })
 
-test('[CFG-014] resolves overrides before classifying storage and keeps inactive environments silent', async () => {
+test('resolves overrides before classifying storage and keeps inactive environments silent', async () => {
     const configPath = await configFile(`export default {
         storage: { adapter: 'memory' }, $development: { storage: null }
     }`)
@@ -74,7 +74,7 @@ test.each([
     'export default { storage: false }',
     'export default { storage: { uploads: null } }',
     'export default { storage: { adapter: "unknown" } }',
-])('[CFG-014] real configuration failures remain errors: %s', async (source) => {
+])('real configuration failures remain errors: %s', async (source) => {
     const configPath = await configFile(source)
     const onUnconfigured = vi.fn<() => void>()
     await expect(prepareFilesConfig({ configPath, environments: ['production'], onUnconfigured })).rejects.toThrow(
@@ -83,7 +83,7 @@ test.each([
     expect(onUnconfigured).not.toHaveBeenCalled()
 })
 
-test('[CFG-014] unreadable entry files are not mistaken for missing configuration', async () => {
+test('unreadable entry files are not mistaken for missing configuration', async () => {
     const configPath = await configFile()
     await mkdir(configPath)
     const onUnconfigured = vi.fn<() => void>()
@@ -93,7 +93,7 @@ test('[CFG-014] unreadable entry files are not mistaken for missing configuratio
     expect(onUnconfigured).not.toHaveBeenCalled()
 })
 
-test('[CFG-014] warns once while unconfigured in development and resets after recovery', () => {
+test('warns once while unconfigured in development and resets after recovery', () => {
     const warn = vi.fn<(message: string) => void>()
     for (let index = 0; index < 2; index++) reportStorageConfiguration('warning-test', true, true, warn)
     expect(warn).toHaveBeenCalledOnce()

@@ -42,7 +42,7 @@ const normalize = (path: string) => {
     return process.platform === 'win32' ? normalized.toLowerCase() : normalized
 }
 
-/** Create one fresh source graph per c12 load, retaining Jiti's resolver and compiler. */
+/** Create one fresh source graph per config load, retaining Jiti's resolver and compiler. */
 export const createFilesConfigEvaluator = async ({ alias, nativeRoots, onSource }: ConfigEvaluatorOptions) => {
     const { createJiti } = await import('jiti')
     const cache: ModuleCache = Object.create(null)
@@ -80,7 +80,7 @@ export const createFilesConfigEvaluator = async ({ alias, nativeRoots, onSource 
                 Program: {
                     enter(path: SourcePath) {
                         const origin = opts.filename
-                        if (!origin) throw new Error('[nuxt-files-sdk:config-source] Missing source filename.')
+                        if (!origin) throw new Error('Files config source has no filename.')
                         const rewriteStatic = ({ node }: SourcePath) => {
                             if (
                                 typeof node.source?.value === 'string' &&
@@ -133,7 +133,7 @@ export const createFilesConfigEvaluator = async ({ alias, nativeRoots, onSource 
             fsCache: false,
         })
         const transform = jiti.options.transform
-        if (!transform) throw new Error('[nuxt-files-sdk:config-source] Jiti has no source transformer.')
+        if (!transform) throw new Error('Jiti has no source transformer.')
         jiti.options.transform = (opts) =>
             transform({
                 ...opts,

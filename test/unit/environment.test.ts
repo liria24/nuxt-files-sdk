@@ -20,7 +20,7 @@ describe('NUXT_ environment bridge', () => {
     })
     afterEach(() => vi.unstubAllEnvs())
 
-    test('[ENV-001][ENV-003] respects native aliases and releases the bridge after a throw', () => {
+    test('respects native aliases and releases the bridge after a throw', () => {
         vi.stubEnv('AWS_REGION', undefined)
         vi.stubEnv('AWS_DEFAULT_REGION', 'native-region')
         vi.stubEnv('NUXT_AWS_REGION', 'nuxt-region')
@@ -42,7 +42,7 @@ describe('NUXT_ environment bridge', () => {
         expect(process.env.AWS_REGION).toBeUndefined()
     })
 
-    test('[ENV-001][ENV-002][ENV-003] preserves native precedence, filters aliases, and restores env', () => {
+    test('preserves native precedence, filters aliases, and restores env', () => {
         process.env.NUXT_AWS_ACCESS_KEY_ID = 'nuxt'
         process.env.NUXT_NOT_A_PROVIDER_VARIABLE = 'ignored'
         withNuxtEnvironment(variables, () => {
@@ -58,7 +58,7 @@ describe('NUXT_ environment bridge', () => {
         expect(process.env.AWS_ACCESS_KEY_ID).toBe('native')
     })
 
-    test('[ENV-004] keeps temporary aliases available to nested synchronous construction', () => {
+    test('keeps temporary aliases available to nested synchronous construction', () => {
         process.env.NUXT_AWS_ACCESS_KEY_ID = 'nuxt'
         withNuxtEnvironment(variables, () => {
             expect(process.env.AWS_ACCESS_KEY_ID).toBe('nuxt')
@@ -135,7 +135,7 @@ describe('NUXT_ environment bridge', () => {
             explicit: 'https://explicit.test',
             expected: 'https://explicit.test',
         },
-    ])('[ENV-001][ENV-003][ENV-005] captures the S3 endpoint for delayed reads: $expected', async (values) => {
+    ])('captures the S3 endpoint for delayed reads: $expected', async (values) => {
         const { nuxtService, nuxtGlobal, nativeService, nativeGlobal, explicit, expected } = values as {
             nuxtService?: string
             nuxtGlobal?: string

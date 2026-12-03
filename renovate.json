@@ -93,13 +93,6 @@
         },
         {
             "description": "Preserve the existing prerelease series",
-            "matchDepNames": ["c12"],
-            "matchCurrentValue": "4.0.0-rc.3",
-            "allowedVersions": "/^4\\.0\\.\\d+-rc(?:[.\\d-]|$)/",
-            "dependencyDashboardApproval": true
-        },
-        {
-            "description": "Preserve the existing prerelease series",
             "matchDepNames": ["@nuxt/devtools-kit"],
             "matchCurrentValue": "4.0.0-beta.7",
             "allowedVersions": "/^4\\.0\\.\\d+-beta(?:[.\\d-]|$)/",

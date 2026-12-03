@@ -10,6 +10,9 @@ import {
     isRevisionState,
     selectDocsContent,
 } from '../../docs/server/utils/content-revision'
+import { FILES_DEVTOOLS_DIAGNOSTICS } from '../../packages/nuxt-files-sdk/src/devtools/diagnostics'
+import { diagnostics } from '../../packages/nuxt-files-sdk/src/diagnostics'
+import { errorDocs, runtimeDiagnostics } from '../../packages/nuxt-files-sdk/src/runtime/diagnostics'
 import { repositoryRoot } from '../utils/fixture'
 
 const contentDirectory = resolve(repositoryRoot, 'docs/content')
@@ -30,6 +33,28 @@ test('documentation pages and internal links stay complete', async () => {
     )
     expect(links.length).toBeGreaterThan(0)
     for (const link of links) expect(routes, link).toContain(link)
+})
+
+test('every diagnostic code links to its section of the error-code reference', async () => {
+    const page = await readFile(resolve(contentDirectory, '4.reference/5.error-codes.md'), 'utf8')
+    const sections = [...page.matchAll(/^#{2,3} (NUXT_FILES_[A-Z_]+)$/gmu)].map((match) => match[1])
+    const codes = new Set([
+        ...Object.keys(diagnostics),
+        ...Object.keys(runtimeDiagnostics),
+        ...Object.keys(FILES_DEVTOOLS_DIAGNOSTICS),
+        // Thrown by generated Nitro 2 workerd shims, which stay dependency-free.
+        'NUXT_FILES_MISSING_OPTIONAL_DEPENDENCY',
+    ])
+    expect(sections).toHaveLength(codes.size)
+    expect(new Set(sections)).toEqual(codes)
+    expect(errorDocs('NUXT_FILES_NO_STORAGE')).toBe(
+        'https://nuxt-files-sdk.liria.me/reference/error-codes#nuxt_files_no_storage',
+    )
+    expect(diagnostics.NUXT_FILES_GATEWAY_UNAVAILABLE()).toMatchObject({
+        code: 'NUXT_FILES_GATEWAY_UNAVAILABLE',
+        fix: expect.any(String),
+        docs: errorDocs('NUXT_FILES_GATEWAY_UNAVAILABLE'),
+    })
 })
 
 test('GitHub content revision checks are bounded and validated', async () => {

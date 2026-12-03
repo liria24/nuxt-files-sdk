@@ -2,7 +2,8 @@ import { resolve } from 'node:path'
 
 import { beforeAll, describe, expect, test } from 'vite-plus/test'
 
-import { directorySize, fixtureDirectory, outputPaths, readOutput, runFixture, unusedPlugins } from '../utils/fixture'
+import { expectLeanOutput } from '../utils/assertions'
+import { directorySize, fixtureDirectory, outputPaths, readOutput, runFixture } from '../utils/fixture'
 
 let nuxtOutput = ''
 let nitroOutput = ''
@@ -37,60 +38,39 @@ describe('Bundle contract', () => {
         ])
     })
 
-    test('[BUNDLE-001][BUNDLE-002] server-only Nuxt excludes Vue and development tooling', () => {
-        for (const forbidden of [
+    test('outputs contain only the selected providers, plugins and runtime graph', () => {
+        expect(nuxtOutput).toMatch(/name:\s*["']versioning["']/u)
+        expectLeanOutput(nuxtOutput, paths, [
             'files-sdk/vue',
             'devframe',
             '@nuxt/devtools-kit',
             '@vitejs/devtools',
+            // DevTools-only diagnostic hints stay out of production.
             'Check the storage shape in the active',
-            '/4.reference/4.troubleshooting.md',
-        ]) {
-            expect(nuxtOutput.includes(forbidden), forbidden).toBe(false)
-        }
-    })
-
-    test('[BUNDLE-003] fs-only output excludes unrelated native SDKs', () => {
-        expect(paths.filter((path) => /node_modules\/(?:@aws-sdk|@azure|@google-cloud)\//u.test(path))).toEqual([])
+        ])
+        expectLeanOutput(nitroOutput, paths, ['@nuxt/kit', 'devframe', '@nuxt/devtools', 'files-sdk/vue'])
         expect(generatedRuntime).toContain('from "#files-sdk/fs"')
         for (const provider of ['appwrite', 'azure', 'gcs', 'google-drive', 'r2', 's3']) {
             expect(generatedRuntime).not.toContain(`files-sdk/${provider}`)
         }
-        expect(nuxtOutput).not.toContain('files-sdk/loader')
-        expect(nitroOutput).not.toContain('files-sdk/loader')
         for (const output of [nuxtOutput, nitroOutput]) {
+            expect(output).not.toContain('files-sdk/loader')
             expect(output).not.toContain('files-sdk/providers')
             expect(output).not.toContain('AKAMAI_ACCESS_KEY_ID')
             expect(output).not.toContain('YANDEX_ACCESS_KEY_ID')
         }
     })
 
-    test('[BUNDLE-004] versioning-only import excludes unrelated built-in plugins', () => {
-        expect(nuxtOutput).toMatch(/name:\s*["']versioning["']/u)
-        for (const plugin of unusedPlugins) {
-            expect(nuxtOutput.includes(`files-sdk/${plugin}`), plugin).toBe(false)
-            expect(nuxtOutput, plugin).not.toMatch(new RegExp(`name:\\s*["']${plugin}["']`, 'u'))
-            expect(paths.filter((path) => path.includes(`files-sdk/dist/${plugin}/`))).toEqual([])
-        }
-    })
-
-    test('[BUNDLE-005] standalone Nitro excludes the Nuxt and DevTools runtime graph', () => {
-        for (const forbidden of ['@nuxt/kit', 'devframe', '@nuxt/devtools', 'files-sdk/vue']) {
-            expect(nitroOutput.includes(forbidden), forbidden).toBe(false)
-        }
-    })
-
-    test('[BUNDLE-006] measured deployment outputs stay within the v0.0.1 baseline', () => {
-        expect(nuxtServerBytes).toBeLessThanOrEqual(3_500_000)
-        expect(nuxtClientBytes).toBeLessThanOrEqual(250_000)
-        // Initial measurements are reported until the cross-version baseline is stable.
+    test('measured deployment outputs stay within budget', () => {
         // oxlint-disable-next-line no-console -- These measurements are the CI size report.
         console.info({ nuxtServerBytes, nuxtClientBytes, nitroServerBytes })
+        expect(nuxtServerBytes).toBeLessThanOrEqual(3_500_000)
+        expect(nuxtClientBytes).toBeLessThanOrEqual(250_000)
         expect(nitroServerBytes).toBeGreaterThan(0)
         expect(nitroServerBytes).toBeLessThanOrEqual(350_000)
     })
 
-    test('[SEC-001] production and generated outputs contain no fixture secret', () => {
+    test('production and generated outputs contain no fixture secret', () => {
         expect(nuxtOutput).not.toContain(secret)
         expect(nuxtOutput).not.toContain('NUXT_FILES_DEV_ONLY')
         expect(nitroOutput).not.toContain(secret)

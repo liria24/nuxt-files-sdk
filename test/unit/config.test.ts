@@ -6,7 +6,7 @@ import type { R2Adapter } from 'files-sdk/r2'
 import type { RailwayAdapter } from 'files-sdk/railway'
 import type { RustfsAdapter } from 'files-sdk/rustfs'
 import { versioning } from 'files-sdk/versioning'
-import { describe, expect, expectTypeOf, test } from 'vite-plus/test'
+import { describe, expectTypeOf, test } from 'vite-plus/test'
 
 import { defineFilesConfig, type FilesConfigInput, type StorageConfig } from '../../packages/nuxt-files-sdk/src/config'
 import type { ProviderFactories } from '../../packages/nuxt-files-sdk/src/runtime/provider-types'
@@ -16,41 +16,38 @@ import {
     type StorageRegistry,
 } from '../../packages/nuxt-files-sdk/src/runtime/registry'
 
+// These are compile-time contracts: root typecheck evaluates expectTypeOf and @ts-expect-error.
 describe('configuration types', () => {
-    test('[TYPE-001] covers every native provider and preserves Railway adapter types', () => {
+    test('covers every native provider and preserves Railway adapter types', () => {
         expectTypeOf<keyof ProviderFactories>().toEqualTypeOf<ProviderSlug>()
         const config = defineFilesConfig({ storage: { adapter: 'railway', config: { bucket: 'files' } } })
         expectTypeOf<SingleStorage<typeof config>['adapter']>().toEqualTypeOf<RailwayAdapter>()
-        expect(config.storage.adapter).toBe('railway')
     })
-    test('[TYPE-030] accepts unconfigured storage in base and environment inputs', () => {
-        expect(defineFilesConfig({})).toEqual({})
-        expect(defineFilesConfig({ storage: {} }).storage).toEqual({})
-        expect(defineFilesConfig({ storage: null }).storage).toBeNull()
-        const config = defineFilesConfig({ storage: { adapter: 'memory' }, $development: { storage: null } })
-        expect(config.$development.storage).toBeNull()
+
+    test('accepts unconfigured storage in base and environment inputs', () => {
+        defineFilesConfig({})
+        defineFilesConfig({ storage: {} })
+        defineFilesConfig({ storage: null, $development: { storage: null } })
         const input: FilesConfigInput = { storage: null, $env: { staging: { storage: null } } }
-        expect(defineFilesConfig(input)).toBe(input)
+        defineFilesConfig(input)
         const configured = defineFilesConfig({ storage: null, $production: { storage: { adapter: 'memory' } } })
         expectTypeOf<SingleStorage<typeof configured>['adapter']>().toEqualTypeOf<MemoryAdapter>()
     })
-    test('[TYPE-019] preserves annotated inputs and rejects incomplete unbound environments', () => {
+
+    test('preserves annotated inputs and rejects incomplete unbound environments', () => {
         const config: FilesConfigInput = { $development: { storage: { adapter: 'fs', config: { root: '.' } } } }
-        expect(defineFilesConfig(config)).toBe(config)
+        defineFilesConfig(config)
         // @ts-expect-error no known base config can fulfill this environment's required options
         const invalid: FilesConfigInput = { $development: { storage: { adapter: 'fs' } } }
         void invalid
         const storage: StorageConfig<'fs'> = { adapter: 'fs', config: { root: '.' } }
         const single = defineFilesConfig({ storage, $development: { storage: { prefix: 'dev' } } })
+        expectTypeOf<SingleStorage<typeof single>['adapter']>().toEqualTypeOf<FsAdapter>()
         const namedStorage: Record<'archive', StorageConfig<'fs'>> = { archive: storage }
-        const named = defineFilesConfig({
-            storage: namedStorage,
-            $development: { storage: { archive: { prefix: 'dev' } } },
-        })
-        expect(single.$development.storage.prefix).toBe('dev')
-        expect(named.$development.storage.archive.prefix).toBe('dev')
+        defineFilesConfig({ storage: namedStorage, $development: { storage: { archive: { prefix: 'dev' } } } })
     })
-    test('[TYPE-019] inherits the base adapter for partial environment overrides', () => {
+
+    test('inherits the base adapter for partial environment overrides', () => {
         const single = defineFilesConfig({
             storage: { adapter: 'fs', config: { root: '.' }, plugins: [versioning()] },
             $development: { storage: { prefix: 'dev' } },
@@ -70,11 +67,9 @@ describe('configuration types', () => {
         expectTypeOf<StorageRegistry<typeof named>['archive']['adapter']>().toEqualTypeOf<FsAdapter>()
         expectTypeOf<StorageRegistry<typeof named>['archive']>().toHaveProperty('versions')
         expectTypeOf<StorageRegistry<typeof named>['debug']['adapter']>().toEqualTypeOf<MemoryAdapter>()
-        expect(single.$development.storage.prefix).toBe('dev')
-        expect(named.$development.storage.archive.prefix).toBe('dev')
     })
 
-    test('[TYPE-001][TYPE-013] unions adapters and retains base plugins across every environment', () => {
+    test('unions adapters and retains base plugins across every environment', () => {
         const single = defineFilesConfig({
             storage: { adapter: 'r2', config: { bucket: 'files' }, plugins: [versioning()] },
             $development: { storage: { adapter: 'fs', config: { root: '.' } } },
@@ -85,10 +80,9 @@ describe('configuration types', () => {
         })
         expectTypeOf<SingleStorage<typeof single>['adapter']>().toEqualTypeOf<R2Adapter | FsAdapter | MemoryAdapter>()
         expectTypeOf<SingleStorage<typeof single>>().toHaveProperty('versions')
-        expect(single.$env.preview.storage.adapter).toBe('memory')
     })
 
-    test('[TYPE-001][API-002][API-003] unions named and environment-only storages', () => {
+    test('unions named and environment-only storages', () => {
         const named = defineFilesConfig({
             storage: {
                 archive: { adapter: 'fs', config: { root: 'archive' }, plugins: [versioning()] },
@@ -109,33 +103,29 @@ describe('configuration types', () => {
         void requiresName
         const only = defineFilesConfig({ $test: { storage: { adapter: 'memory' } } })
         expectTypeOf<SingleStorage<typeof only>['adapter']>().toEqualTypeOf<MemoryAdapter>()
+        const environmentOnly = defineFilesConfig({ $test: { storage: { debug: { adapter: 'memory' } } } })
+        expectTypeOf<StorageRegistry<typeof environmentOnly>>().toHaveProperty('debug')
     })
 
-    test('[TYPE-013] does not promise plugins explicitly removed by an environment', () => {
+    test('does not promise plugins explicitly removed by an environment', () => {
         const config = defineFilesConfig({
             storage: { adapter: 'memory', plugins: [versioning()] },
             $development: { storage: { adapter: 'memory', plugins: [] } },
         })
+        expectTypeOf<SingleStorage<typeof config>['adapter']>().toEqualTypeOf<MemoryAdapter>()
         const check = (files: SingleStorage<typeof config>) => {
             // @ts-expect-error the development branch removes versioning
             files.versions()
         }
         void check
-        expect(config.$development.storage.plugins).toEqual([])
     })
 
-    test('[CFG-005][GATEWAY-003] is a pure identity helper with lazy resolvers and routes', () => {
-        const config = defineFilesConfig({
+    test('accepts lazy resolvers, routes, RustFS and native common options', () => {
+        defineFilesConfig({
             storage: { adapter: 'fs', config: () => ({ root: '.data/files' }) },
             routes: [{ path: '/api/files', operations: ['list'] }],
             $development: { routes: [{ path: '/api/files', operations: ['list', 'upload'] }] },
         })
-        expect(config.storage.adapter).toBe('fs')
-        expect(typeof config.storage.config).toBe('function')
-        expect(config.$development.routes).toHaveLength(1)
-    })
-
-    test('[TYPE-014] preserves RustFS and native common options', () => {
         const rustfs = defineFilesConfig({
             storage: {
                 adapter: 'rustfs',
@@ -147,12 +137,63 @@ describe('configuration types', () => {
             },
         })
         expectTypeOf<SingleStorage<typeof rustfs>['adapter']>().toEqualTypeOf<RustfsAdapter>()
-        expect(rustfs.storage.prefix).toBe('uploads')
-    })
-
-    test('[CFG-011][TYPE-008] permits environment-only named storage', () => {
-        const config = defineFilesConfig({ $test: { storage: { debug: { adapter: 'memory' } } } })
-        expectTypeOf<StorageRegistry<typeof config>>().toHaveProperty('debug')
-        expect(config.$test.storage.debug.adapter).toBe('memory')
     })
 })
+
+const custom = (options: { root: string }): ReturnType<typeof fs> => {
+    throw new Error(options.root)
+}
+const sameShape = (options: { root: string }): ReturnType<typeof fs> => {
+    throw new Error(options.root)
+}
+
+// Each directive sits on the line where the compiler reports that rejection.
+const rejectedConfigurations = (): void => {
+    // @ts-expect-error unknown adapter
+    defineFilesConfig({ storage: { adapter: 'r222', config: {} } })
+    // @ts-expect-error missing provider config
+    defineFilesConfig({ storage: { adapter: 'fs' } })
+    // @ts-expect-error flat provider config
+    defineFilesConfig({ storage: { adapter: 'fs', root: '.data/files' } })
+    // @ts-expect-error async provider config
+    defineFilesConfig({ storage: { adapter: 'fs', config: async () => ({ root: '.data/files' }) } })
+    // @ts-expect-error removed devStorage key
+    defineFilesConfig({ storage: { adapter: 'memory' }, devStorage: { adapter: 'memory' } })
+    // @ts-expect-error mistyped environment key
+    defineFilesConfig({ storage: { adapter: 'memory' }, $develpoment: { storage: { adapter: 'memory' } } })
+    // @ts-expect-error removed default selector
+    defineFilesConfig({ default: 'blob', storage: { blob: { adapter: 'memory' } } })
+    // @ts-expect-error invalid environment storage shape
+    defineFilesConfig({ storage: { adapter: 'memory' }, $test: { storage: { debug: { config: {} } } } })
+    // @ts-expect-error gateway route without named storage
+    defineFilesConfig({ storage: { blob: { adapter: 'memory' } }, routes: [{ path: '/api/files' }] })
+    // @ts-expect-error gateway route with unknown storage
+    defineFilesConfig({ storage: { blob: { adapter: 'memory' } }, routes: [{ path: '/files', storage: 'missing' }] })
+    defineFilesConfig({
+        storage: { adapter: custom, config: { root: '.' } },
+        // @ts-expect-error a custom factory switch cannot inherit config by structural identity
+        $test: { storage: { adapter: sameShape } },
+    })
+    // @ts-expect-error an adapter switch still needs config
+    defineFilesConfig({ storage: { adapter: 'memory' }, $development: { storage: { adapter: 'fs' } } })
+    // @ts-expect-error an adapter switch cannot inherit config
+    defineFilesConfig({ storage: { adapter: 'r2', config: { bucket: 'b' } }, $test: { storage: { adapter: 's3' } } })
+    defineFilesConfig({
+        storage: { a: { adapter: 'fs', config: { root: '.' } } },
+        // @ts-expect-error a new storage still needs config
+        $test: { storage: { b: { adapter: 'fs' } } },
+    })
+    // @ts-expect-error a new storage cannot inherit an adapter
+    defineFilesConfig({ storage: { archive: { adapter: 'memory' } }, $test: { storage: { debug: { prefix: 'dev' } } } })
+    // @ts-expect-error environment-only storage still needs an adapter
+    defineFilesConfig({ $development: { storage: { prefix: 'dev' } } })
+    // @ts-expect-error a resolver replacement still needs complete config
+    defineFilesConfig({ storage: { adapter: 'fs', config: { root: '.' } }, $test: { storage: { config: () => ({}) } } })
+    // @ts-expect-error an object cannot inherit config from a resolver
+    defineFilesConfig({ storage: { adapter: 'fs', config: () => ({ root: '.' }) }, $test: { storage: { config: {} } } })
+    // @ts-expect-error a partial override rejects unknown options
+    defineFilesConfig({ storage: { adapter: 'fs', config: { root: '.' } }, $test: { storage: { prefx: 'dev' } } })
+    // @ts-expect-error a partial override checks option values
+    defineFilesConfig({ storage: { adapter: 'fs', config: { root: '.' } }, $env: { a: { storage: { prefix: 1 } } } })
+}
+void rejectedConfigurations

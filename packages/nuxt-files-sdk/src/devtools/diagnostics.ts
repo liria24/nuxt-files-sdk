@@ -1,5 +1,4 @@
-const troubleshooting =
-    'https://github.com/liria24/nuxt-files-sdk/blob/main/docs/content/4.reference/4.troubleshooting.md'
+import { errorDocs } from '../runtime/diagnostics'
 
 export interface FilesDevtoolsDiagnostic {
     code: FilesDevtoolsDiagnosticCode
@@ -14,25 +13,25 @@ export const FILES_DEVTOOLS_DIAGNOSTICS = {
         level: 'warning',
         message: 'The Files registry has not been configured.',
         hint: 'Check that files.config.ts is loaded by the Nuxt or Nitro integration.',
-        docs: troubleshooting,
+        docs: errorDocs('NUXT_FILES_NOT_CONFIGURED'),
     },
     NUXT_FILES_INVALID_CONFIG: {
         level: 'error',
         message: 'The Files registry rejected the storage configuration.',
         hint: 'Check the storage shape in the active files.config.ts environment.',
-        docs: troubleshooting,
+        docs: errorDocs('NUXT_FILES_INVALID_CONFIG'),
     },
     NUXT_FILES_ADAPTER_INIT_FAILED: {
         level: 'error',
         message: 'A configured storage adapter could not be initialized.',
         hint: 'Check the provider package, runtime support, and required configuration.',
-        docs: troubleshooting,
+        docs: errorDocs('NUXT_FILES_ADAPTER_INIT_FAILED'),
     },
     NUXT_FILES_GATEWAY_FAILED: {
         level: 'error',
         message: 'The Files DevTools gateway could not complete a request.',
         hint: 'Check the Nitro development server and the Files registry diagnostics.',
-        docs: troubleshooting,
+        docs: errorDocs('NUXT_FILES_GATEWAY_FAILED'),
     },
 } as const satisfies Record<string, Omit<FilesDevtoolsDiagnostic, 'code'>>
 

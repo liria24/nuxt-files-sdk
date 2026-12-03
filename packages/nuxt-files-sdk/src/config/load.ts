@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises'
-import { basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import type { FilesConfig } from '../config'
 import { registerSdkAliases, resolveOwnedSdk } from '../integration/resolve'
-import { normalizeFilesConfig } from '../runtime/normalize'
+import { runtimeDiagnostics } from '../runtime/diagnostics'
+import { isObject, normalizeFilesConfig } from '../runtime/normalize'
 import { createFilesConfigEvaluator } from './evaluate'
-import { mergeFilesConfig } from './merge'
+import { selectFilesEnvironment } from './merge'
 
 export interface FilesConfigLoaderOptions {
     configPath: string
@@ -27,9 +27,6 @@ export const readFilesConfigSource = async (configPath: string): Promise<string 
         throw error
     }
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const isUnconfiguredStorage = (storage: unknown): boolean =>
     storage == null || (isObject(storage) && Object.keys(storage).length === 0)
@@ -57,9 +54,8 @@ export const loadFilesConfig = async ({
         onUnconfigured?.()
         return undefined
     }
-    const { loadConfig } = await import('c12')
     // A normal import cannot honor source aliases/injection or fresh referenced files.
-    // Force source evaluation once; never retry an authored failure with another loader.
+    // Evaluate the source once; never retry an authored failure with another loader.
     const sdk = resolveOwnedSdk()
     const evaluate = await createFilesConfigEvaluator({
         alias: {
@@ -69,26 +65,15 @@ export const loadFilesConfig = async ({
         nativeRoots: [sdk.root],
         onSource,
     })
-    const { config, layers } = await loadConfig<Record<string, unknown>>({
-        cwd: dirname(configPath),
-        configFile: basename(configPath),
-        configFileRequired: true,
-        rcFile: false,
-        extend: false,
-        dotenv: false,
-        envName: [...environments],
-        omit$Keys: true,
-        merger: mergeFilesConfig,
-        envMerger: mergeFilesConfig,
-        import: async (id) => {
-            const input = source ?? (await readFile(id, 'utf8'))
-            const code = injectImports ? (await injectImports(input, id)).code : input
-            return evaluate(id, code)
-        },
-    })
-    if (config.storage === undefined && layers?.some(({ config: layer }) => layer && hasEnvironmentStorage(layer)))
-        return undefined
-    if (isObject(config) && isUnconfiguredStorage(config.storage)) {
+    const code = injectImports ? (await injectImports(source, configPath)).code : source
+    const module = await evaluate(configPath, code)
+    const raw = isObject(module) && 'default' in module ? module.default : module
+    if (!isObject(raw))
+        throw runtimeDiagnostics.NUXT_FILES_INVALID_CONFIG({ reason: 'Files configuration must be an object.' })
+    const config = selectFilesEnvironment(raw, environments)
+    // Storage that exists only in another environment silently skips this one.
+    if (config.storage === undefined && hasEnvironmentStorage(raw)) return undefined
+    if (isUnconfiguredStorage(config.storage)) {
         onUnconfigured?.()
         return undefined
     }

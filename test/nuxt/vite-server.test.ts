@@ -28,7 +28,7 @@ test('an explicitly configured Gateway fails preparation on a builder without ro
         await writeFile(configPath, "export default { storage: { adapter: 'memory' }, routes: [{ path: '/files' }] }")
         await expect(
             runCommand('bun', ['run', 'prepare'], { cwd: fixtureDirectory('nuxt-vite-server') }),
-        ).rejects.toThrow('[nuxt-files-sdk:gateway-unavailable]')
+        ).rejects.toThrow('NUXT_FILES_GATEWAY_UNAVAILABLE')
     } finally {
         await writeFile(configPath, original)
     }

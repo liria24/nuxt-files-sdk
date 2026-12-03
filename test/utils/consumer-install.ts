@@ -51,6 +51,31 @@ export const bindConsumerLock = (
     return lock.replace(/("nuxt-files-sdk": \[.*?, )"sha512-[^"]+"/u, `$1"${archive.integrity}"`)
 }
 
+/** Drop the archive's lock entries so an update re-resolves only this package from the archive. */
+const forgetOwnedPackage = (lock: string, manager: typeof packageManager, filename: string): string => {
+    lock = lock.replaceAll('nuxt-files-sdk.tgz', filename)
+    if (manager === 'npm') {
+        const parsed = JSON.parse(lock)
+        for (const key of Object.keys(parsed.packages))
+            if (key === 'node_modules/nuxt-files-sdk' || key.startsWith('node_modules/nuxt-files-sdk/'))
+                delete parsed.packages[key]
+        return JSON.stringify(parsed, null, 2) + '\n'
+    }
+    if (manager === 'pnpm') {
+        const parsed = parse(lock)
+        for (const section of ['packages', 'snapshots'])
+            for (const key of Object.keys(parsed[section] ?? {}))
+                if (key.startsWith('nuxt-files-sdk@')) delete parsed[section][key]
+        for (const importer of Object.values<{ dependencies?: Record<string, unknown> }>(parsed.importers ?? {}))
+            delete importer.dependencies?.['nuxt-files-sdk']
+        return stringify(parsed)
+    }
+    return lock
+        .split('\n')
+        .filter((line) => !/^ {4}"nuxt-files-sdk(?:\/[^"]*)?": \[/u.test(line))
+        .join('\n')
+}
+
 export const installConsumer = async (directory: string, options: Options = {}): Promise<string> => {
     const manifestPath = resolve(directory, 'package.json')
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
@@ -102,6 +127,14 @@ export const installConsumer = async (directory: string, options: Options = {}):
             integrity,
         })
         await writeFile(resolve(destination, lockfile), lock)
+    } else if (update && options.frozen !== false) {
+        // Keep every other resolution; only the changed archive manifest is resolved again.
+        const lock = await readFile(template, 'utf8').catch(() => undefined)
+        if (lock !== undefined)
+            await writeFile(
+                resolve(destination, lockfile),
+                forgetOwnedPackage(lock, packageManager, basename(localArchive)),
+            )
     }
     const args =
         packageManager === 'bun'
