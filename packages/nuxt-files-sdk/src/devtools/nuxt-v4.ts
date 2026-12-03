@@ -2,7 +2,6 @@
 // oxlint-disable-next-line import/no-empty-named-blocks, unicorn/require-module-specifiers
 import type {} from '@nuxt/devtools-kit'
 import type { Nuxt } from '@nuxt/schema'
-import { createEmbedded } from 'devframe/adapters/embedded'
 
 import { createFilesDevframe } from './devframe'
 import { FILES_DEVTOOLS_PATH } from './paths'
@@ -12,13 +11,12 @@ export const setupNuxtV4Devtools = (
     options: { write: boolean; maxUploadSize: number; tokenSecret: string },
 ): void => {
     nuxt.hook('devtools:ready', async (context) => {
-        await createEmbedded(
-            createFilesDevframe({
-                ...options,
-                notifyFailure: (message) => context.messages.add(message),
-            }),
-            { ctx: context },
-        )
+        await context.services.ready()
+        // The Files frame uses the host context without requiring newer tracing services.
+        await createFilesDevframe({
+            ...options,
+            notifyFailure: (message) => context.messages.add(message),
+        }).setup(context)
         context.docks.register({
             id: 'nuxt-files-sdk',
             title: 'Files',

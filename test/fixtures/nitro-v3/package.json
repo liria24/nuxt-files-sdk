@@ -10,7 +10,7 @@
     },
     "devDependencies": {
         "hookable": "^6.1.2",
-        "rolldown": "^1.2.16",
+        "rolldown": "^1.4.0",
         "typescript": "^6.0.3"
     }
 }

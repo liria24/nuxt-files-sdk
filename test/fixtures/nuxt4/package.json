@@ -6,11 +6,11 @@
         "build": "nuxt build"
     },
     "dependencies": {
-        "nuxt": "^4.6.4",
+        "nuxt": "^4.7.1",
         "nuxt-files-sdk": "file:../../../packages/nuxt-files-sdk"
     },
     "devDependencies": {
-        "@types/node": "^26.6.6",
+        "@types/node": "^26.6.11",
         "c12": "^4.0.0-rc.4",
         "typescript": "^6.0.3",
         "unplugin": "^3.7.0",

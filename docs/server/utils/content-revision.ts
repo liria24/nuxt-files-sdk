@@ -3,6 +3,8 @@ export interface RevisionState {
     checkedAt: number
 }
 
+export const docsUserAgent = 'nuxt-files-sdk-docs'
+
 export const isFreshRevision = (state: RevisionState | undefined, now: number, interval: number) =>
     Boolean(state && now - state.checkedAt < interval)
 
@@ -50,7 +52,7 @@ export async function fetchContentSha(options: {
     const response = await fetcher(url, {
         headers: {
             accept: 'application/vnd.github+json',
-            'user-agent': 'nuxt-files-sdk-docs',
+            'user-agent': docsUserAgent,
             'x-github-api-version': '2022-11-28',
             ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
         },

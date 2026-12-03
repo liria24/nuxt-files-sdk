@@ -18,7 +18,7 @@ export default defineNuxtConfig({
         'nuxt-llms',
         'nuxt-og-image',
         '@nuxt/ui',
-        '@comark/nuxt',
+        '@comark/vue',
         'nuxt-files-sdk',
     ],
 
@@ -47,7 +47,8 @@ export default defineNuxtConfig({
 
     nitro: {
         preset: 'cloudflare-module',
-        sourceMap: false,
+        devServer: { runner: 'node-worker' },
+        sourcemap: false,
         errorHandler: fileURLToPath(new URL('./server/error.ts', import.meta.url)).replaceAll('\\', '/'),
         cloudflare: {
             deployConfig: true,

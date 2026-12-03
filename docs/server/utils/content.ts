@@ -1,27 +1,30 @@
-import rangi from '@comark/nuxt/plugins/rangi'
-import security from '@comark/nuxt/plugins/security'
-import toc from '@comark/nuxt/plugins/toc'
+/// <reference types="@cloudflare/workers-types" />
+
+import rangi from '@comark/vue/plugins/rangi'
+import security from '@comark/vue/plugins/security'
+import toc from '@comark/vue/plugins/toc'
 import { comarkContent, type AnyComarkContent, type ContentSource } from 'comark-content'
 import yaml from 'comark-content/plugins/yaml'
 import forge from 'comark-content/sources/forge'
 import fs from 'comark-content/sources/fs'
-import snapshot from 'comark-content/sources/snapshot'
+import { withSnapshot } from 'comark-content/sources/snapshot'
 import breaks from 'comark/plugins/breaks'
 import { github } from 'forges/github'
-import type { H3Event } from 'h3'
+import { createError, useRuntimeConfig, type RequestEvent } from 'nuxt/server'
 import cloudflareKVBinding from 'unstorage/drivers/cloudflare-kv-binding'
 
-import { fetchContentSha, isRevisionState, selectDocsContent, type RevisionState } from './content-revision'
+import {
+    docsUserAgent,
+    fetchContentSha,
+    isRevisionState,
+    selectDocsContent,
+    type RevisionState,
+} from './content-revision'
 import { buildSearchSections, invalidateSearchSections } from './search'
 import { recordDocsTiming } from './timing'
 
-interface DocsKV {
-    get(key: string, type: 'json'): Promise<unknown>
-    put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>
-}
-
 interface DocsEnvironment {
-    DOCS_CACHE?: DocsKV
+    DOCS_CACHE?: KVNamespace
     GITHUB_TOKEN?: string
 }
 
@@ -31,13 +34,13 @@ interface ProductionContentConfig {
     contentDir: string
 }
 
-const parserVersion = 'v2'
+const parserVersion = 'v3'
 const revisionStateKey = `docs:${parserVersion}:revision`
 const contentCacheTtlSeconds = 60 * 60 * 24 * 30
 const instances = new Map<string, Promise<AnyComarkContent>>()
 
 let developmentContent: Promise<AnyComarkContent> | undefined
-let productionBase: AnyComarkContent | undefined
+let productionSource: ReturnType<typeof forge> | undefined
 let localRevision: RevisionState | undefined
 let revisionRefresh: Promise<AnyComarkContent> | undefined
 
@@ -51,17 +54,18 @@ const markdownPlugins = [
     breaks(),
 ]
 
-export async function getDocsContent(event: H3Event): Promise<AnyComarkContent> {
+export async function getDocsContent(event: Pick<RequestEvent, 'res'>): Promise<AnyComarkContent> {
     if (import.meta.dev) return getDevelopmentContent()
 
-    const environment = getDocsEnvironment(event.context)
+    const { env, waitUntil } = await import('cloudflare:workers')
+    const environment = getDocsEnvironment(env)
     const binding = environment.DOCS_CACHE
     if (!binding) {
         throw createError({ statusCode: 503, statusMessage: 'The DOCS_CACHE binding is unavailable.' })
     }
     const readyEnvironment = { ...environment, DOCS_CACHE: binding }
 
-    const config = useRuntimeConfig(event).docs
+    const config = useRuntimeConfig().docs
     const refreshInterval: number = globalThis.Number(config.refreshInterval)
     const now = Date.now()
     if (!localRevision) {
@@ -109,7 +113,7 @@ export async function getDocsContent(event: H3Event): Promise<AnyComarkContent> 
                 }
             },
             refreshInBackground: () => {
-                event.waitUntil(
+                waitUntil(
                     refresh().catch((error: unknown) => {
                         // oxlint-disable-next-line no-console -- surfaced in Cloudflare Worker logs
                         console.error('[docs] Background content revision check failed.', error)
@@ -122,7 +126,7 @@ export async function getDocsContent(event: H3Event): Promise<AnyComarkContent> 
             },
         })
     } catch (error) {
-        setResponseHeader(event, 'retry-after', Math.ceil(refreshInterval / 1000))
+        event.res.headers.set('retry-after', String(Math.ceil(refreshInterval / 1000)))
         throw error
     }
 }
@@ -194,13 +198,24 @@ function contentAt(
     if (existing) return existing
 
     const promise = (async () => {
+        productionSource ??= forge({
+            provider: github({
+                auth: environment.GITHUB_TOKEN ? { type: 'token', token: environment.GITHUB_TOKEN } : undefined,
+                userAgent: docsUserAgent,
+            }),
+            repo: config.repository,
+            ref: config.branch,
+            path: config.contentDir,
+        })
         const snapshotStarted = performance.now()
         const stored = await environment.DOCS_CACHE.get(snapshotKey(sha), 'json').catch(logCacheError)
         timing?.('docs-snapshot', snapshotStarted)
         if (stored) {
             try {
                 const initStarted = performance.now()
-                const content = await validateContent(createContent(snapshot(() => stored)).withRef(sha))
+                const content = await validateContent(
+                    createContent(withSnapshot(productionSource, () => stored)).withRef(sha),
+                )
                 timing?.('docs-init', initStarted)
                 return content
             } catch (error) {
@@ -209,19 +224,10 @@ function contentAt(
             }
         }
 
-        productionBase ??= createContent(
-            forge({
-                provider: github({
-                    auth: environment.GITHUB_TOKEN ? { type: 'token', token: environment.GITHUB_TOKEN } : undefined,
-                }),
-                repo: config.repository,
-                ref: config.branch,
-                path: config.contentDir,
-            }),
-            cacheDriver(environment.DOCS_CACHE),
-        )
         const initStarted = performance.now()
-        const content = await validateContent(productionBase.withRef(sha))
+        const content = await validateContent(
+            createContent(productionSource, cacheDriver(environment.DOCS_CACHE)).withRef(sha),
+        )
         timing?.('docs-init', initStarted)
         const writeStarted = performance.now()
         await environment.DOCS_CACHE.put(snapshotKey(sha), JSON.stringify(await content.snapshot()), {
@@ -256,7 +262,7 @@ async function validateContent(content: AnyComarkContent): Promise<AnyComarkCont
     return content
 }
 
-function cacheDriver(binding: DocsKV) {
+function cacheDriver(binding: KVNamespace) {
     const driver = cloudflareKVBinding({
         binding,
         base: `docs:${parserVersion}:content:`,
@@ -267,12 +273,13 @@ function cacheDriver(binding: DocsKV) {
     return driver
 }
 
-async function readRevision(binding: DocsKV): Promise<RevisionState | undefined> {
+async function readRevision(binding: KVNamespace): Promise<RevisionState | undefined> {
     const value = await binding.get(revisionStateKey, 'json').catch(logCacheError)
     return isRevisionState(value) ? value : undefined
 }
 
-const writeRevision = (binding: DocsKV, state: RevisionState) => binding.put(revisionStateKey, JSON.stringify(state))
+const writeRevision = (binding: KVNamespace, state: RevisionState) =>
+    binding.put(revisionStateKey, JSON.stringify(state))
 
 const snapshotKey = (sha: string) => `docs:${parserVersion}:snapshot:${sha}`
 
@@ -282,11 +289,7 @@ function logCacheError(error: unknown) {
     return undefined
 }
 
-function getDocsEnvironment(context: unknown): DocsEnvironment {
-    if (!context || typeof context !== 'object' || !('cloudflare' in context)) return {}
-    const cloudflare = context.cloudflare
-    if (!cloudflare || typeof cloudflare !== 'object' || !('env' in cloudflare)) return {}
-    const environment = cloudflare.env
+function getDocsEnvironment(environment: unknown): DocsEnvironment {
     if (!environment || typeof environment !== 'object') return {}
 
     const DOCS_CACHE =
@@ -298,13 +301,19 @@ function getDocsEnvironment(context: unknown): DocsEnvironment {
     return { DOCS_CACHE, GITHUB_TOKEN }
 }
 
-function isDocsKV(value: unknown): value is DocsKV {
+function isDocsKV(value: unknown): value is KVNamespace {
     return Boolean(
         value &&
         typeof value === 'object' &&
         'get' in value &&
         typeof value.get === 'function' &&
         'put' in value &&
-        typeof value.put === 'function',
+        typeof value.put === 'function' &&
+        'delete' in value &&
+        typeof value.delete === 'function' &&
+        'list' in value &&
+        typeof value.list === 'function' &&
+        'getWithMetadata' in value &&
+        typeof value.getWithMetadata === 'function',
     )
 }

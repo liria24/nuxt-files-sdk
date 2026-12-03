@@ -103,7 +103,7 @@ describe('Nuxt DevFrame development endpoint', async () => {
                     publicUrl: storage.name === 'blob',
                     resumable: true,
                     events: false,
-                    signedUrl: { supported: false, disposition: false, expiry: 'none' },
+                    signedUrl: { supported: false, contentType: false, disposition: false, expiry: 'none' },
                     signedUpload: { supported: false, contentType: false, maxSize: false },
                 }),
             })),
