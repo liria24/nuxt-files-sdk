@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
+import type { ModuleCustomTab } from '@nuxt/devtools/types'
 import { $fetch, setup, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { createFilesClient } from 'files-sdk/client'
 import { afterAll, describe, expect, test, vi } from 'vite-plus/test'
@@ -40,7 +41,8 @@ describe('Nuxt DevFrame development endpoint', async () => {
     test('[DEV-004] registers the Files tab and serves the shared UI with a real registry snapshot', async () => {
         // Use the prepared Nuxt instance so the same server receives test overrides.
         const context = useTestContext()
-        const tabs: Array<{ name?: string; view?: unknown }> = []
+        const tabs: ModuleCustomTab[] = []
+        // The shared test typecheck also loads the v4 hook declaration.
         await context.nuxt!.callHook('devtools:customTabs', tabs as never)
         const filesTabs = tabs.filter(({ name }) => name === 'nuxt-files-sdk') as Array<{
             name: string
