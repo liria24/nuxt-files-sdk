@@ -1,7 +1,11 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 
+// Load the native DevTools hook types for the test configuration.
+// oxlint-disable-next-line import/no-empty-named-blocks, unicorn/require-module-specifiers
+import type {} from '@nuxt/devtools/types'
+import type { NuxtHooks } from '@nuxt/schema'
 import { $fetch, setup, url, useTestContext } from '@nuxt/test-utils/e2e'
 import { createFilesClient } from 'files-sdk/client'
 import { afterAll, describe, expect, test, vi } from 'vite-plus/test'
@@ -12,8 +16,6 @@ import { cleanFixture, fixtureDirectory, installFixture } from '../utils/fixture
 await cleanFixture('nuxt4')
 await installFixture('nuxt4')
 const authHome = await mkdtemp(resolve(tmpdir(), 'nuxt-files-auth-'))
-await mkdir(resolve(authHome, '.nuxt/devtools'), { recursive: true })
-await writeFile(resolve(authHome, '.nuxt/devtools/dev-auth-token.txt'), 'fixture-native-token')
 vi.stubEnv('XDG_CONFIG_HOME', authHome)
 // Exercise native DevTools, which otherwise skips setup under test runners.
 vi.stubEnv('VITEST', undefined)
@@ -25,6 +27,7 @@ afterAll(async () => {
 })
 
 describe('Nuxt DevFrame development endpoint', async () => {
+    let host: Parameters<NuxtHooks['devtools:ready']>[0] | undefined
     await setup({
         runner: 'vitest',
         rootDir: fixtureDirectory('nuxt4'),
@@ -32,7 +35,15 @@ describe('Nuxt DevFrame development endpoint', async () => {
         dev: true,
         server: false,
         build: true,
-        nuxtConfig: { modules: ['@nuxt/devtools'], devtools: { enabled: true } },
+        nuxtConfig: {
+            modules: ['@nuxt/devtools'],
+            devtools: { enabled: true },
+            hooks: {
+                'devtools:ready': (context) => {
+                    host = context
+                },
+            },
+        },
     })
 
     let authorization = ''
@@ -40,22 +51,21 @@ describe('Nuxt DevFrame development endpoint', async () => {
     test('[DEV-004] registers the Files tab and serves the shared UI with a real registry snapshot', async () => {
         // Use the prepared Nuxt instance so the same server receives test overrides.
         const context = useTestContext()
-        const tabs: Array<{ name?: string; view?: unknown }> = []
-        await context.nuxt!.callHook('devtools:customTabs', tabs as never)
-        const filesTabs = tabs.filter(({ name }) => name === 'nuxt-files-sdk') as Array<{
-            name: string
-            view: { type: 'iframe'; src: string }
-        }>
-        expect(filesTabs).toEqual([
-            expect.objectContaining({
-                name: 'nuxt-files-sdk',
-                view: { type: 'iframe', src: '/__nuxt-files-sdk/?host=nuxt-v3' },
-            }),
-        ])
         const listener = await context.nuxt!.server!.listen(0, { hostname: '127.0.0.1' })
         context.url = listener.url
         ;(context.teardown ??= []).push(() => listener.close())
-        const response = await fetch(url(filesTabs[0]!.view.src))
+        const { dock, devtools } = await vi.waitFor(
+            () => {
+                const readyHost = host
+                const registeredDock = readyHost?.docks.views.get('nuxt-files-sdk')
+                if (!readyHost || registeredDock?.type !== 'iframe')
+                    throw new Error('The Files iframe is not registered')
+                return { dock: registeredDock, devtools: readyHost }
+            },
+            { timeout: 10_000 },
+        )
+        expect(dock).toMatchObject({ url: '/__nuxt-files-sdk/', groupId: 'nuxt' })
+        const response = await fetch(url(dock.url))
         const html = await response.text()
         expect(response.status, html).toBe(200)
         expect(html).toContain('<title>Files</title>')
@@ -63,25 +73,20 @@ describe('Nuxt DevFrame development endpoint', async () => {
         expect(html).toContain('Capabilities')
         expect(html.replace(/\s+/gu, ' ')).toContain('Queue or webhook connections are not verified')
         expect(html).toContain('src="./app.js"')
+        const connection = await fetch(url(`${dock.url}__connection.json`))
+        expect(connection.status).toBe(200)
+        expect(await connection.json()).toMatchObject({ backend: 'websocket' })
         const script = await fetch(url('/__nuxt-files-sdk/app.js'))
         const javascript = await script.text()
         expect(script.status, javascript).toBe(200)
         expect(script.headers.get('content-type')).toContain('javascript')
         expect(javascript).not.toMatch(/from\s*["'](?:devframe|files-sdk)/u)
-        const unauthorized = await fetch(url('/__nuxt-files-api/snapshot'))
-        expect(unauthorized.status).toBe(401)
-        for (const headers of [{}, { 'x-nuxt-files-sdk-bootstrap': 'nuxt-v3' }, { 'x-nuxt-devtools-token': 'wrong' }]) {
-            expect((await fetch(url('/__nuxt-files-api/token'), { headers })).status).toBe(401)
+        for (const headers of [new Headers(), new Headers({ authorization: 'Bearer invalid' })]) {
+            expect((await fetch(url('/__nuxt-files-api/snapshot'), { headers })).status).toBe(401)
         }
-        const host = (context.nuxt as unknown as { devtools: { ensureDevAuthToken(token: string): Promise<void> } })
-            .devtools
-        await expect(host.ensureDevAuthToken('fixture-native-token')).resolves.toBeUndefined()
-        const tokenResponse = await fetch(url('/__nuxt-files-api/token'), {
-            headers: { 'x-nuxt-devtools-token': 'fixture-native-token' },
-        })
-        expect(tokenResponse.status, await tokenResponse.clone().text()).toBe(200)
-        const token = (await tokenResponse.json()) as { token: string }
-        authorization = `Bearer ${token.token}`
+        const { token } = (await devtools.scope('nuxt-files-sdk').rpc.call('issue-http-token')) as { token: string }
+        expect(token).toEqual(expect.any(String))
+        authorization = `Bearer ${token}`
         const snapshot = await $fetch<FilesDevtoolsSnapshot>('/__nuxt-files-api/snapshot', {
             headers: { authorization },
         })
@@ -103,7 +108,7 @@ describe('Nuxt DevFrame development endpoint', async () => {
                     publicUrl: storage.name === 'blob',
                     resumable: true,
                     events: false,
-                    signedUrl: { supported: false, disposition: false, expiry: 'none' },
+                    signedUrl: { supported: false, contentType: false, disposition: false, expiry: 'none' },
                     signedUpload: { supported: false, contentType: false, maxSize: false },
                 }),
             })),

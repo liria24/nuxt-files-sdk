@@ -51,7 +51,7 @@ test('[DEV-009][SEC-002] capabilities reflect initialized native clients without
         resumable: false,
         events: { format: 'r2' },
         signedUpload: { supported: true, maxSize: false },
-        signedUrl: { supported: true, expiry: 'exact', maxExpiresIn: 604800 },
+        signedUrl: { supported: true, contentType: true, expiry: 'exact', maxExpiresIn: 604800 },
     })
     expect(binding).not.toHaveBeenCalled()
     const bindingFiles = registry.get('binding')

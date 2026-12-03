@@ -1,4 +1,8 @@
-export default defineEventHandler(async (event) => {
+import { createError, defineHandler, getRouterParam } from 'nuxt/server'
+
+import { getDocsContent } from '../../utils/content'
+
+export default defineHandler(async (event) => {
     const requested = getRouterParam(event, 'path') ?? ''
     if (!requested.endsWith('.md')) throw createError({ statusCode: 404, statusMessage: 'Markdown page not found.' })
 
@@ -14,6 +18,6 @@ export default defineEventHandler(async (event) => {
     const markdown = source && (await source.getItem(key))
     if (typeof markdown !== 'string') throw createError({ statusCode: 404, statusMessage: 'Markdown page not found.' })
 
-    setResponseHeader(event, 'content-type', 'text/markdown; charset=utf-8')
+    event.res.headers.set('content-type', 'text/markdown; charset=utf-8')
     return markdown
 })

@@ -3,6 +3,12 @@ import { readFile, readdir } from 'node:fs/promises'
 import { relative, resolve } from 'node:path'
 
 const output = resolve(import.meta.dirname, '../docs/.output')
+const build = JSON.parse(await readFile(resolve(output, 'nitro.json'), 'utf8'))
+const nitroVersion = build.versions?.nitro
+if (typeof nitroVersion !== 'string' || !nitroVersion.startsWith('3.')) {
+    throw new Error('The docs build must use Nitro v3.')
+}
+
 const forbidden = [
     '__nuxt-files-sdk',
     'files-devtools',
