@@ -115,7 +115,7 @@ test('Nuxt rejects dynamically imported source that changes during preparation',
             true,
             { '#policy': policyPath },
         ),
-    ).rejects.toThrow('[nuxt-files-sdk:config-changed]')
+    ).rejects.toThrow(expect.objectContaining({ code: 'NUXT_FILES_CONFIG_CHANGED' }))
 })
 
 test('Nuxt generates one shared lazy registry graph without Nitro startup initialization', async () => {
@@ -168,7 +168,7 @@ test('Nuxt restores only missing workerd AWS compatibility after native preset r
     expect(Object.keys(native.options.virtual)).toHaveLength(3)
     for (const [name, value] of Object.entries(native.options.virtual)) {
         expect(name).toContain('virtual:nuxt-files-sdk/optional/')
-        expect(value).toContain('missing-optional-dependency')
+        expect(value).toContain('NUXT_FILES_MISSING_OPTIONAL_DEPENDENCY')
     }
     const node = { options: { preset: 'node-server', alias: {}, virtual: {} } }
     await configure(node)
@@ -203,7 +203,7 @@ test('Nuxt rejects Nitro-only reserved aliases before evaluating Files configura
         setup("throw new Error('configuration evaluated before alias validation')", 2, false, {
             '#files-sdk': '/consumer/unowned-sdk.mjs',
         }),
-    ).rejects.toThrow('[nuxt-files-sdk:reserved-alias]')
+    ).rejects.toThrow(expect.objectContaining({ code: 'NUXT_FILES_RESERVED_ALIAS' }))
 })
 
 test.each([
@@ -280,7 +280,7 @@ test('non-Nitro builders retain basic runtime and reject an explicitly configure
     expect(kit.handlers).toEqual([])
     await expect(
         setup(`export default { storage: { adapter: 'memory' }, routes: [{ path: '/files' }] }`, 0),
-    ).rejects.toThrow('[nuxt-files-sdk:gateway-unavailable]')
+    ).rejects.toThrow(expect.objectContaining({ code: 'NUXT_FILES_GATEWAY_UNAVAILABLE' }))
 })
 
 test('Gateway secret resolution stays in runtime source', async () => {

@@ -119,11 +119,10 @@ export const nitroSuite = (
             for (const adapter of ['minio', 'r2', 'rustfs']) {
                 expect(generated).toContain(`from "#files-sdk/${adapter}"`)
             }
-            const generatedFiles = await readdir(generatedDirectory)
-            expect(generatedFiles.some((file) => file.includes('aws-sdk-client-s3'))).toBe(name === 'nitro-v2')
-
             const output = await readOutput(resolve(cloudflare, '.output'))
             expect(output).not.toMatch(/node_modules\/@aws-sdk\//u)
+            // Nitro 2 workerd builds replace missing optional AWS engines with throwing modules.
+            expect(output.includes('NUXT_FILES_MISSING_OPTIONAL_DEPENDENCY')).toBe(name === 'nitro-v2')
 
             if (name === 'nitro-v2') {
                 const wranglerOutput = resolve(cloudflare, '.wrangler-dry-run')

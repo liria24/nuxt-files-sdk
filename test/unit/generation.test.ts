@@ -58,7 +58,10 @@ describe('provider generation', () => {
 
     test('selects only providers used in the active runtime mode without resolving credentials', () => {
         expect(() => selectedAdapters(undefined)).toThrow(
-            '[nuxt-files-sdk:invalid-config] Files configuration must be an object.',
+            expect.objectContaining({
+                code: 'NUXT_FILES_INVALID_CONFIG',
+                message: 'Files configuration must be an object.',
+            }),
         )
         const runtimeConfig = vi.fn<() => { binding: never }>(() => ({ binding: undefined as never }))
         const config = defineFilesConfig({

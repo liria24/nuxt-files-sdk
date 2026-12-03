@@ -169,7 +169,7 @@ test('generated config source excludes inactive environment literals', () => {
 
 test('generated config source rejects parser errors', () => {
     expect(() => pruneFilesConfigSource('export default { storage:', 'files.config.ts', [])).toThrow(
-        '[nuxt-files-sdk:invalid-config]',
+        expect.objectContaining({ code: 'NUXT_FILES_CONFIG_SOURCE' }),
     )
 })
 

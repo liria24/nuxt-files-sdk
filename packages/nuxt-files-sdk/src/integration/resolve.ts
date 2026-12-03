@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url'
 import { resolveModulePath } from 'exsolve'
 import { exports as resolveExports } from 'resolve.exports'
 
+import { diagnostics } from '../diagnostics'
+
 export interface PackageManifest {
     name: string
     version: string
@@ -61,9 +63,7 @@ export const resolvePackage = (
 
 export const resolveOwnedSdk = (from = import.meta.url): PackageInfo => {
     const result = resolvePackage('files-sdk', new URL(from))
-    if (result.status !== 'resolved') {
-        throw new Error('[nuxt-files-sdk:sdk-resolution] The owned Files SDK dependency could not be resolved.')
-    }
+    if (result.status !== 'resolved') throw diagnostics.NUXT_FILES_SDK_RESOLUTION()
     return result.package
 }
 
@@ -95,7 +95,7 @@ const publicEntry = (info: PackageInfo, specifier: string, conditions: string[])
 
 export const sdkEntry = (sdk: PackageInfo, subpath: string, conditions = ['node', 'import']): string => {
     const entry = publicEntry(sdk, subpath, conditions)
-    if (!entry) throw new Error(`[nuxt-files-sdk:sdk-exports] Cannot resolve public entry ${subpath}.`)
+    if (!entry) throw diagnostics.NUXT_FILES_SDK_EXPORTS({ reason: `Cannot resolve public entry ${subpath}.` })
     return entry.replaceAll('\\', '/')
 }
 
@@ -106,7 +106,7 @@ export const sdkAliases = (sdk: PackageInfo, conditions = ['node', 'import']): R
             .toSorted((a, b) => b.length - a.length)
             .map((key) => {
                 if (key !== '.' && (!key.startsWith('./') || key.includes('*'))) {
-                    throw new Error(`[nuxt-files-sdk:sdk-exports] Unsupported public export pattern: ${key}`)
+                    throw diagnostics.NUXT_FILES_SDK_EXPORTS({ reason: `Unsupported public export pattern: ${key}` })
                 }
                 const suffix = key === '.' ? '' : key.slice(1)
                 return [`#files-sdk${suffix}`, sdkEntry(sdk, `files-sdk${suffix}`, conditions)]
@@ -128,7 +128,7 @@ export const registerSdkAliases = (
         node ??= sdkAliases(sdk)
         browser ??= sdkAliases(sdk, ['browser', 'import'])
         if (![node[name], browser[name]].includes(normalized)) {
-            throw new Error(`[nuxt-files-sdk:reserved-alias] ${name} must refer to the owned Files SDK.`)
+            throw diagnostics.NUXT_FILES_RESERVED_ALIAS({ alias: name })
         }
     }
     return { ...selected, ...Object.fromEntries(Object.entries(aliases).filter(([name]) => !(name in selected))) }

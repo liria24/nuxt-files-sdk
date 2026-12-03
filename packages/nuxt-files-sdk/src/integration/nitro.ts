@@ -4,7 +4,9 @@ import { pathToFileURL } from 'node:url'
 
 import type { ProviderSlug } from 'files-sdk'
 import { getProvider } from 'files-sdk/providers'
+import { formatDiagnostic } from 'nostics'
 
+import { diagnostics as codes } from '../diagnostics'
 import { dependencyIssues, diagnoseDependencies, type DependencyDiagnostic } from './diagnostics'
 import { registerSdkAliases, resolveOwnedSdk, resolvePackage, sdkTypePaths } from './resolve'
 import {
@@ -91,8 +93,9 @@ export const optionalAwsSdkDependencies = (
     return optional.filter((dependency) => !options.resolvable(dependency))
 }
 
+// Generated workerd code stays dependency-free; the code matches the error-code reference.
 const missingAwsSdkShim = (dependency: string): string =>
-    `throw new Error(${JSON.stringify(`[nuxt-files-sdk:missing-optional-dependency] ${dependency} is required for this Files SDK operation. Install it or select the provider's fetch client.`)})\n`
+    `throw new Error(${JSON.stringify(`[NUXT_FILES_MISSING_OPTIONAL_DEPENDENCY] ${dependency} is required for this Files SDK operation. Install it or select the provider's fetch client.`)})\n`
 
 const awsVirtualId = (dependency: string): string =>
     `virtual:nuxt-files-sdk/optional/${dependency.replaceAll(/[^a-z0-9]+/giu, '-')}`
@@ -165,7 +168,7 @@ export const setupNitroFilesIntegration = async (
     const warn = (message: string) => nitro.logger?.warn(message)
     const report = (diagnostics: DependencyDiagnostic[], previous: Set<string>) => {
         const issues = dependencyIssues(diagnostics, previous)
-        if (issues) warn(`[nuxt-files-sdk:dependencies] ${issues.message}`)
+        if (issues) warn(formatDiagnostic(codes.NUXT_FILES_DEPENDENCIES({ details: issues.message })))
     }
     const integration = await prepareFilesIntegration({
         sdk,

@@ -27,6 +27,7 @@ export default defineConfig({
                     'files-sdk',
                     'h3',
                     'jiti',
+                    'nostics',
                     'oxc-parser',
                     'resolve.exports',
                     'verkit',

@@ -23,7 +23,9 @@ afterAll(async () => {
 
 describe('FilesRegistry', () => {
     test('exposes stable invalid, unknown, and required-name error codes', () => {
-        expect(() => new FilesRegistry({ storage: {} }, { factories })).toThrow('[nuxt-files-sdk:invalid-config]')
+        expect(() => new FilesRegistry({ storage: {} }, { factories })).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_INVALID_CONFIG' }),
+        )
         const registry = new FilesRegistry(
             {
                 storage: {
@@ -34,11 +36,15 @@ describe('FilesRegistry', () => {
             { factories },
         )
         expect(() => registry.get('missing' as 'blob')).toThrow(
-            '[nuxt-files-sdk:unknown-storage] Unknown storage "missing"',
+            expect.objectContaining({ code: 'NUXT_FILES_UNKNOWN_STORAGE', message: 'Unknown storage "missing".' }),
         )
-        expect(() => (registry.get as unknown as () => unknown)()).toThrow('[nuxt-files-sdk:storage-name-required]')
+        expect(() => (registry.get as unknown as () => unknown)()).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_STORAGE_NAME_REQUIRED' }),
+        )
         for (const name of ['toString', '__proto__']) {
-            expect(() => registry.get(name as 'blob')).toThrow('[nuxt-files-sdk:unknown-storage]')
+            expect(() => registry.get(name as 'blob')).toThrow(
+                expect.objectContaining({ code: 'NUXT_FILES_UNKNOWN_STORAGE' }),
+            )
         }
     })
 
@@ -127,7 +133,9 @@ describe('FilesRegistry', () => {
             },
             { factories },
         )
-        expect(() => (named.get as unknown as () => unknown)()).toThrow('storage-name-required')
+        expect(() => (named.get as unknown as () => unknown)()).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_STORAGE_NAME_REQUIRED' }),
+        )
     })
 
     test('public access is synchronous and memoized', () => {
@@ -201,7 +209,9 @@ describe('FilesRegistry', () => {
             },
             { factories: {} },
         )
-        expect(() => registry.resolveAdapter('first')).toThrow('[nuxt-files-sdk:circular-initialization]')
+        expect(() => registry.resolveAdapter('first')).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_CIRCULAR_INITIALIZATION' }),
+        )
     })
 
     test('detects a plugin resolver cycle through another storage', () => {
@@ -218,7 +228,9 @@ describe('FilesRegistry', () => {
             },
             { factories: {} },
         )
-        expect(() => registry.get('uploads' as never)).toThrow('[nuxt-files-sdk:circular-initialization]')
+        expect(() => registry.get('uploads' as never)).toThrow(
+            expect.objectContaining({ code: 'NUXT_FILES_CIRCULAR_INITIALIZATION' }),
+        )
     })
 
     test('delegates sync and transfer between names and native Files instances', async () => {
@@ -263,14 +275,14 @@ describe('FilesRegistry', () => {
             { storage: { adapter: 'fs', config: (() => Promise.resolve({ root: '.data/test-files' })) as never } },
             { factories },
         )
-        expect(() => asyncRegistry.get()).toThrow('[nuxt-files-sdk:async-config]')
+        expect(() => asyncRegistry.get()).toThrow(expect.objectContaining({ code: 'NUXT_FILES_ASYNC_CONFIG' }))
 
         let circular!: FilesRegistry
         circular = new FilesRegistry(
             { storage: { adapter: 'fs', config: () => (circular.get(), { root: '.data/test-files' }) } },
             { factories },
         )
-        expect(() => circular.get()).toThrow('[nuxt-files-sdk:circular-initialization]')
+        expect(() => circular.get()).toThrow(expect.objectContaining({ code: 'NUXT_FILES_CIRCULAR_INITIALIZATION' }))
     })
 
     test('retries failed plugin resolution while retaining the successful adapter', () => {

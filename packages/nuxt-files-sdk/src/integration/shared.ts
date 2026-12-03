@@ -1,7 +1,10 @@
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { Diagnostic, formatDiagnostic } from 'nostics'
+
 import { prepareFilesConfig } from '../config/prepare'
+import { diagnostics } from '../diagnostics'
 import { fileHash } from '../runtime/development'
 import { deploymentTarget, storageDependencies, type DependencyRequirement } from './dependencies'
 import {
@@ -93,9 +96,7 @@ export const prepareFilesIntegration = async (options: FilesPipelineOptions) => 
         throw error
     }
     if (Object.entries(inputHashes).some(([path, hash]) => fileHash(path) !== hash)) {
-        throw new Error(
-            '[nuxt-files-sdk:config-changed] Files configuration changed during preparation. Retry preparation.',
-        )
+        throw diagnostics.NUXT_FILES_CONFIG_CHANGED()
     }
     if (dev) {
         const roots = new Set([options.rootDir, options.workspaceDir ?? options.rootDir, ...graph.files.map(dirname)])
@@ -111,7 +112,14 @@ export const prepareFilesIntegration = async (options: FilesPipelineOptions) => 
                 await task('Updating Files configuration', prepare)
                 await options.restart()
             },
-            (error) => warn(error instanceof Error ? error.message : String(error)),
+            (error) =>
+                warn(
+                    error instanceof Diagnostic
+                        ? formatDiagnostic(error)
+                        : error instanceof Error
+                          ? error.message
+                          : String(error),
+                ),
         )
         options.onClose(() => watcher?.close())
     }

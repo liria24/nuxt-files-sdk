@@ -45,8 +45,8 @@ describe('Bundle contract', () => {
             'devframe',
             '@nuxt/devtools-kit',
             '@vitejs/devtools',
+            // DevTools-only diagnostic hints stay out of production.
             'Check the storage shape in the active',
-            '/4.reference/4.troubleshooting.md',
         ])
         expectLeanOutput(nitroOutput, paths, ['@nuxt/kit', 'devframe', '@nuxt/devtools', 'files-sdk/vue'])
         expect(generatedRuntime).toContain('from "#files-sdk/fs"')

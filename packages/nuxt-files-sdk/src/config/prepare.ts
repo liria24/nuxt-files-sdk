@@ -1,6 +1,7 @@
 import type { ProviderSlug } from 'files-sdk'
 import { getProvider, listEnvVars } from 'files-sdk/providers'
 
+import { diagnostics } from '../diagnostics'
 import { normalizeFilesConfig } from '../runtime/normalize'
 import { loadFilesConfig, readFilesConfigSource, type FilesConfigLoaderOptions } from './load'
 import { pruneFilesConfigSource } from './prune'
@@ -15,7 +16,7 @@ export const selectedAdapters = (config: unknown, entries = normalizeFilesConfig
     ].toSorted()
     for (const adapter of adapters) {
         if (!getProvider(adapter)) {
-            throw new Error(`[nuxt-files-sdk:unknown-adapter] Unknown adapter "${adapter}".`)
+            throw diagnostics.NUXT_FILES_UNKNOWN_ADAPTER({ adapter })
         }
     }
     return adapters
@@ -27,7 +28,7 @@ export const gatewayRoutes = (
 ): { path: string; storage?: string }[] => {
     const routes = config && typeof config === 'object' && 'routes' in config ? config.routes : undefined
     if (routes === undefined) return []
-    if (!Array.isArray(routes)) throw new Error('[nuxt-files-sdk:invalid-route] routes must be an array.')
+    if (!Array.isArray(routes)) throw diagnostics.NUXT_FILES_INVALID_ROUTE({ reason: 'routes must be an array.' })
     const paths = new Set<string>()
     const selected: { path: string; storage?: string }[] = []
     for (const route of routes as unknown[]) {
@@ -38,16 +39,17 @@ export const gatewayRoutes = (
             typeof route.path !== 'string' ||
             !/^\/(?:[\w.~-]+(?:\/[\w.~-]+)*)?$/u.test(route.path)
         ) {
-            throw new Error('[nuxt-files-sdk:invalid-route] Each route needs a static absolute path.')
+            throw diagnostics.NUXT_FILES_INVALID_ROUTE({ reason: 'Each route needs a static absolute path.' })
         }
-        if (paths.has(route.path)) throw new Error(`[nuxt-files-sdk:duplicate-route] Duplicate route "${route.path}".`)
+        if (paths.has(route.path))
+            throw diagnostics.NUXT_FILES_INVALID_ROUTE({ reason: `Duplicate route "${route.path}".` })
         paths.add(route.path)
         if ('authorize' in route && route.authorize !== undefined && typeof route.authorize !== 'function') {
-            throw new Error('[nuxt-files-sdk:invalid-route] authorize must be a function.')
+            throw diagnostics.NUXT_FILES_INVALID_ROUTE({ reason: 'authorize must be a function.' })
         }
         const name = 'storage' in route ? route.storage : undefined
         if (storages.has(undefined) ? name !== undefined : typeof name !== 'string' || !storages.has(name)) {
-            throw new Error(`[nuxt-files-sdk:unknown-storage] Invalid storage for route "${route.path}".`)
+            throw diagnostics.NUXT_FILES_ROUTE_STORAGE({ path: route.path })
         }
         selected.push(typeof name === 'string' ? { path: route.path, storage: name } : { path: route.path })
     }

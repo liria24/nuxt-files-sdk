@@ -1,7 +1,9 @@
 import { pathToFileURL } from 'node:url'
 
+import { formatDiagnostic } from 'nostics'
 import { satisfies } from 'verkit'
 
+import { diagnostics } from '../diagnostics'
 import type { DependencyRequirement } from './dependencies'
 import { packageName, resolvePackage, sdkEntry, type PackageInfo } from './resolve'
 
@@ -54,11 +56,11 @@ export interface DependencyIssues {
 
 /** Return confirmed problems not yet reported; the caller retains `previous` across restarts. */
 export const dependencyIssues = (
-    diagnostics: DependencyDiagnostic[],
+    entries: DependencyDiagnostic[],
     previous: Set<string>,
 ): DependencyIssues | undefined => {
     const issues = new Map(
-        diagnostics
+        entries
             .filter(
                 (entry) =>
                     entry.necessity === 'required' &&
@@ -120,7 +122,5 @@ export const reportStorageConfiguration = (
     }
     if (development && unconfiguredSessions.has(configPath)) return
     if (development) unconfiguredSessions.add(configPath)
-    warn(
-        `[nuxt-files-sdk:not-configured] No storage is configured. Set storage in ${configPath} with defineFilesConfig({ storage: { adapter: 'fs', config: { root: '.data/files' } } }). Files integration is inactive until storage is configured.`,
-    )
+    warn(formatDiagnostic(diagnostics.NUXT_FILES_NO_STORAGE({ configPath })))
 }

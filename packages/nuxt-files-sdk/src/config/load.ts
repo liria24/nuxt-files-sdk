@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 
 import type { FilesConfig } from '../config'
 import { registerSdkAliases, resolveOwnedSdk } from '../integration/resolve'
+import { runtimeDiagnostics } from '../runtime/diagnostics'
 import { isObject, normalizeFilesConfig } from '../runtime/normalize'
 import { createFilesConfigEvaluator } from './evaluate'
 import { selectFilesEnvironment } from './merge'
@@ -67,7 +68,8 @@ export const loadFilesConfig = async ({
     const code = injectImports ? (await injectImports(source, configPath)).code : source
     const module = await evaluate(configPath, code)
     const raw = isObject(module) && 'default' in module ? module.default : module
-    if (!isObject(raw)) throw new Error('[nuxt-files-sdk:invalid-config] Files configuration must be an object.')
+    if (!isObject(raw))
+        throw runtimeDiagnostics.NUXT_FILES_INVALID_CONFIG({ reason: 'Files configuration must be an object.' })
     const config = selectFilesEnvironment(raw, environments)
     // Storage that exists only in another environment silently skips this one.
     if (config.storage === undefined && hasEnvironmentStorage(raw)) return undefined

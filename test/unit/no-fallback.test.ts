@@ -12,7 +12,9 @@ test('rejects unknown storage names before provider construction', () => {
         { storage: { blob: { adapter: 'fs', config: { root: '.data/unused' } } } },
         { factories: { fs: factory } },
     )
-    expect(() => registry.get('missing' as never)).toThrow('[nuxt-files-sdk:unknown-storage] Unknown storage "missing"')
+    expect(() => registry.get('missing' as never)).toThrow(
+        expect.objectContaining({ code: 'NUXT_FILES_UNKNOWN_STORAGE', message: 'Unknown storage "missing".' }),
+    )
     expect(factory).not.toHaveBeenCalled()
 })
 

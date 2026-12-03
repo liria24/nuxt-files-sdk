@@ -8,8 +8,10 @@ import {
     useTerminal,
 } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
+import { formatDiagnostic } from 'nostics'
 import { parseSync } from 'oxc-parser'
 
+import { diagnostics as codes } from '../diagnostics'
 import { requireFilesGateway } from './capabilities'
 import { dependencyIssues, diagnoseDependencies, type DependencyDiagnostic } from './diagnostics'
 import { storageTypes, usesAwsSdk, wireNuxtNitroAwsOptions, wireNuxtNitroOptions } from './nitro'
@@ -88,12 +90,12 @@ export const setupNuxtFilesIntegration = async (
                   () => undefined,
               )
             : undefined
-        const advice = command
-            ? `\nRun: ${command}`
+        const fix = command
+            ? `Run: ${command}`
             : issues.packages.length
-              ? `\nAdd production dependencies: ${issues.packages.join(', ')}`
-              : ''
-        logger.warn(`[nuxt-files-sdk:dependencies] ${issues.message}${advice}`)
+              ? `Add production dependencies: ${issues.packages.join(', ')}`
+              : undefined
+        logger.warn(formatDiagnostic(codes.NUXT_FILES_DEPENDENCIES({ details: issues.message, command: fix })))
     }
     const environments = nuxt.options.nitro.static
         ? ['production', 'prerender']

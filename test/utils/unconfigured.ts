@@ -51,7 +51,7 @@ export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2'): void => {
                 `import { useServerFiles as explicit } from 'nuxt-files-sdk/runtime'
                 export default () => {
                     try { ${nuxt ? 'useServerFiles' : 'explicit'}(); return { configured: true, explicit: explicit() === ${nuxt ? 'useServerFiles' : 'explicit'}() } }
-                    catch (error) { return { configured: false, message: error instanceof Error ? error.message : String(error) } }
+                    catch (error) { return { configured: false, code: error?.code } }
                 }`,
             )
             expect(await run('prepare')).toContain('No storage is configured')
@@ -60,7 +60,7 @@ export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2'): void => {
             server = await startFixtureServer(name, { directory, readyPath: endpoint })
             await expect(fetch(`${server.url}${endpoint}`).then((response) => response.json())).resolves.toMatchObject({
                 configured: false,
-                message: expect.stringContaining('NUXT_FILES_NOT_CONFIGURED'),
+                code: 'NUXT_FILES_NOT_CONFIGURED',
             })
             const missingGateway = await fetch(`${server.url}/api/gateway`)
             expect(missingGateway.status, `${await missingGateway.text()}\n${server.output()}`).toBe(404)

@@ -10,8 +10,10 @@ import {
     useLogger,
 } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
+import { formatDiagnostic } from 'nostics'
 
 import { filesDevtoolsWriteEnabled, shouldEnableFilesDevtools, type FilesDevtoolsOptions } from './devtools/enabled'
+import { diagnostics } from './diagnostics'
 import { moduleMeta } from './meta'
 
 /** Options for the Nuxt Files SDK module. */
@@ -59,7 +61,7 @@ export default defineNuxtModule<ModuleOptions>({
                     // Files DevTools reads the registry snapshot from the Nitro worker.
                     if (!nitro) {
                         useLogger('nuxt-files-sdk').warn(
-                            '[nuxt-files-sdk:devtools-unavailable] Files DevTools is unavailable with this server builder. Basic Files runtime remains enabled.',
+                            formatDiagnostic(diagnostics.NUXT_FILES_DEVTOOLS_UNAVAILABLE()),
                         )
                         return
                     }

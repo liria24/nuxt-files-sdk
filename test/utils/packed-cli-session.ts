@@ -365,7 +365,7 @@ export const runPackedNuxtCliSession = async ({ consumer, install, runScript }: 
         await write('files.config.ts', filesConfiguration.replace("storage: 'blob'", "storage: 'missing'"))
         await awaitGateway('invalid route storage fails closed', 'alice', false)
         await eventually('invalid storage reached configuration validation', async () =>
-            /NUXT_FILES_INVALID_ROUTE_STORAGE|unknown-storage/u.test(log.slice(invalidOffset)) ? true : undefined,
+            /NUXT_FILES_ROUTE_STORAGE|Invalid storage for route/u.test(log.slice(invalidOffset)) ? true : undefined,
         )
         await write('files.config.ts', filesConfiguration)
         await awaitGateway('configuration correction resumes requests', 'alice', true)
