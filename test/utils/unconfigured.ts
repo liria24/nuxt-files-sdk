@@ -51,7 +51,7 @@ export const unconfiguredSuite = (name: 'nuxt4' | 'nitro-v2'): void => {
                 `import { useServerFiles as explicit } from 'nuxt-files-sdk/runtime'
                 export default () => {
                     try { ${nuxt ? 'useServerFiles' : 'explicit'}(); return { configured: true, explicit: explicit() === ${nuxt ? 'useServerFiles' : 'explicit'}() } }
-                    catch (error) { return { configured: false, code: error?.code } }
+                    catch (error) { return { configured: false, code: error instanceof Error && 'code' in error ? error.code : undefined } }
                 }`,
             )
             expect(await run('prepare')).toContain('No storage is configured')

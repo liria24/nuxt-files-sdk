@@ -69,7 +69,7 @@ describe('Nuxt 4', () => {
         const generated = resolve(await nuxtBuildDirectory(directory), 'nuxt-files-sdk')
         const resolved = await readFile(resolve(generated, 'resolved.mjs'), 'utf8')
         const selected = await readFile(resolve(generated, 'selected.ts'), 'utf8')
-        expect(resolved.indexOf('raw["$prerender"]')).toBeLessThan(resolved.indexOf('raw["$production"]'))
+        expect(resolved).toContain('selectFilesEnvironment(raw, ["production","prerender"])')
         expect(selected).toContain('production-archive')
         expect(selected).toContain('$prerender')
         expect(selected).not.toContain('NUXT_FILES_DEV_ONLY')
