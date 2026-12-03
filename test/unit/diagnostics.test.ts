@@ -5,10 +5,10 @@ import { resolve } from 'node:path'
 import { expect, test, vi } from 'vite-plus/test'
 
 import type { DependencyRequirement } from '../../packages/nuxt-files-sdk/src/integration/dependencies'
-import { diagnoseDependencies, reportDependencyIssues } from '../../packages/nuxt-files-sdk/src/integration/diagnostics'
+import { dependencyIssues, diagnoseDependencies } from '../../packages/nuxt-files-sdk/src/integration/diagnostics'
 import type { PackageInfo } from '../../packages/nuxt-files-sdk/src/integration/resolve'
 
-test('[DEP-003] diagnoses from the SDK importer silently and only reports changed, confirmed failures', async () => {
+test('diagnoses from the SDK importer silently and only reports changed, confirmed failures', async () => {
     const root = await mkdtemp(resolve(tmpdir(), 'files-diagnostics-'))
     const manifestPath = resolve(root, 'package.json')
     const sdk: PackageInfo = {
@@ -25,7 +25,6 @@ test('[DEP-003] diagnoses from the SDK importer silently and only reports change
         subpath: 'files-sdk/adapter',
         dependency: 'test-peer/client',
         necessity: 'required',
-        stage: 'import',
         reason: 'Static import',
     }
     const peer = resolve(root, 'node_modules/test-peer')
@@ -55,26 +54,26 @@ test('[DEP-003] diagnoses from the SDK importer silently and only reports change
             stdout.mockRestore()
             stderr.mockRestore()
         }
-        const warn = vi.fn<(message: string) => void>()
         const state = new Set<string>()
-        reportDependencyIssues(missing, state, warn)
-        reportDependencyIssues(missing, state, warn)
-        expect(warn).toHaveBeenCalledOnce()
+        expect(dependencyIssues(missing, state)).toMatchObject({
+            message: expect.stringContaining('test-peer/client missing'),
+            packages: ['test-peer@^2.0.0'],
+        })
+        expect(dependencyIssues(missing, state)).toBeUndefined()
         await install('2.0.0', { './other': './client.js' })
-        expect(diagnoseDependencies(sdk, [required])[0]?.status).toBe('unresolved')
+        const unresolved = diagnoseDependencies(sdk, [required])
+        expect(unresolved[0]?.status).toBe('unresolved')
+        expect(dependencyIssues(unresolved, state)?.packages).toEqual([])
         await install('1.0.0', { './client': './client.js' })
         const incompatible = diagnoseDependencies(sdk, [required])
         expect(incompatible[0]?.status).toBe('incompatible')
-        reportDependencyIssues(incompatible, state, warn)
-        expect(warn).toHaveBeenCalledTimes(2)
+        expect(dependencyIssues(incompatible, state)).toBeDefined()
         await install('2.1.0', { './client': './client.js' })
         const satisfied = diagnoseDependencies(sdk, [required])
         expect(satisfied[0]?.status).toBe('satisfied')
-        reportDependencyIssues(satisfied, state, warn)
+        expect(dependencyIssues(satisfied, state)).toBeUndefined()
         expect(state.size).toBe(0)
-        expect(warn).toHaveBeenCalledTimes(2)
-        reportDependencyIssues(missing, state, warn)
-        expect(warn).toHaveBeenCalledTimes(3)
+        expect(dependencyIssues(missing, state)).toBeDefined()
     } finally {
         await rm(root, { recursive: true, force: true })
     }

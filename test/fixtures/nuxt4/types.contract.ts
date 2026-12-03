@@ -1,6 +1,10 @@
 import { defineFilesConfig, type FilesPluginContext } from 'nuxt-files-sdk/config'
 import type { SingleStorage, StorageRegistry } from 'nuxt-files-sdk/runtime'
-import { syncFiles as importedSyncFiles, transferFiles as importedTransferFiles } from 'nuxt-files-sdk/runtime'
+import {
+    syncFiles as importedSyncFiles,
+    transferFiles as importedTransferFiles,
+    useServerFiles as importedUseServerFiles,
+} from 'nuxt-files-sdk/runtime'
 
 import { FilesError, sync, transfer } from '#files-sdk'
 import type { FileHandle, FileInfo, Files, FilesPlugin, SyncResult, TransferResult } from '#files-sdk'
@@ -77,6 +81,10 @@ void transferFiles('blob', 'archive', { overwrite: false })
 void syncFiles('missing', 'archive')
 // @ts-expect-error generated storage names are enforced
 void transferFiles('archive', 'missing')
+// @ts-expect-error generated storage names are enforced for explicit imports
+void importedUseServerFiles('unknown')
+// @ts-expect-error multiple storages require a name
+void importedUseServerFiles()
 
 const publicRuntime = { FilesError, sync, transfer }
 void publicRuntime

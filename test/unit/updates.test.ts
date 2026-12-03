@@ -15,7 +15,7 @@ import { configSources } from '../../packages/nuxt-files-sdk/src/integration/imp
 import { watchFiles, writeChanged } from '../../packages/nuxt-files-sdk/src/integration/update'
 import { developmentConfigCurrent, fileHash } from '../../packages/nuxt-files-sdk/src/runtime/development'
 
-test('[UPDATE-001] tracks Layer aliases and referenced config, suppresses unchanged writes, and fails closed', async () => {
+test('tracks Layer aliases and referenced config, suppresses unchanged writes, and fails closed', async () => {
     const root = await mkdtemp(resolve(tmpdir(), 'files-update-'))
     const config = resolve(root, 'files.config.ts')
     const authorization = resolve(root, 'authorize.ts')
@@ -68,7 +68,7 @@ test('[UPDATE-001] tracks Layer aliases and referenced config, suppresses unchan
     }
 })
 
-test('[UPDATE-001] closed watchers do not register helpers discovered by an unfinished preparation', () => {
+test('closed watchers do not register helpers discovered by an unfinished preparation', () => {
     const watcher = watchFiles(
         [],
         async () => {},

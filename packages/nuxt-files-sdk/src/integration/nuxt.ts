@@ -1,25 +1,31 @@
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-
-import { addServerHandler, addTemplate, addTypeTemplate, resolveServerVariant, useLogger, useTerminal } from '@nuxt/kit'
+import {
+    addServerHandler,
+    addTemplate,
+    addTypeTemplate,
+    getAddDependencyCommand,
+    resolveServerVariant,
+    useLogger,
+    useTerminal,
+} from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
+import { formatDiagnostic } from 'nostics'
 import { parseSync } from 'oxc-parser'
 
-import { prepareFilesConfig } from '../config/prepare'
-import { fileHash } from '../runtime/development'
-import { filesBuilderCapabilities, requireFilesGateway } from './capabilities'
-import { deploymentTarget, storageDependencies } from './dependencies'
-import { dependencySession, diagnoseDependencies, reportStorageConfiguration } from './diagnostics'
-import { configSources, subpathDependencies } from './imports'
-import { optionalAwsSdkDependencies, storageTypes, wireNuxtNitroAwsOptions, wireNuxtNitroOptions } from './nitro'
+import { diagnostics as codes } from '../diagnostics'
+import { requireFilesGateway } from './capabilities'
+import { dependencyIssues, diagnoseDependencies, type DependencyDiagnostic } from './diagnostics'
+import { storageTypes, usesAwsSdk, wireNuxtNitroAwsOptions, wireNuxtNitroOptions } from './nitro'
 import { stopNitroDevReloadOnClose } from './nitro-dev-close'
-import { reportNuxtDependencyIssues } from './nuxt-diagnostics'
-import { registerSdkAliases, resolveOwnedSdk, resolvePackage, sdkTypePaths } from './resolve'
+import { registerSdkAliases, resolveOwnedSdk, sdkTypePaths } from './resolve'
+import {
+    gatewaySource,
+    normalizePath,
+    prepareFilesIntegration,
+    registryOptionsSource,
+    resolvedSource,
+    runtimeFile,
+} from './shared'
 import { withFilesTask } from './terminal'
-import { watchFiles } from './update'
-
-const normalized = (path: string): string => path.replaceAll('\\', '/')
-const runtimeFile = (path: string): string => normalized(fileURLToPath(new URL(path, import.meta.url)))
 
 /** Supply the module's configuration helper without evaluating any runtime resolver. */
 const injectConfigImports = async (source: string, filename?: string): Promise<{ code: string }> => {
@@ -42,16 +48,23 @@ const injectConfigImports = async (source: string, filename?: string): Promise<{
     }
 }
 
+const template = (filename: string, contents: string): string =>
+    normalizePath(addTemplate({ filename, write: true, getContents: () => contents }).dst)
+
 export interface NuxtFilesIntegrationOptions {
     configPath: string
 }
 
 /** Generate one runtime import graph; Nuxt never initializes Files through a Nitro startup plugin. */
-export const setupNuxtFilesIntegration = async (nuxt: Nuxt, options: NuxtFilesIntegrationOptions): Promise<boolean> => {
+export const setupNuxtFilesIntegration = async (
+    nuxt: Nuxt,
+    options: NuxtFilesIntegrationOptions,
+): Promise<{ active: boolean; nitro: boolean }> => {
     const logger = useLogger('nuxt-files-sdk')
     const terminal = useTerminal()
-    const configPath = normalized(options.configPath)
+    const configPath = normalizePath(options.configPath)
     const sdk = resolveOwnedSdk()
+    const major = resolveServerVariant({ nitro2: 2, nitro3: 3, nuxt: 0 }) ?? 0
     nuxt.options.alias = registerSdkAliases(nuxt.options.alias, sdk, ['browser', 'import'])
     // Nitro gives its server-only aliases precedence over general Nuxt aliases.
     const preparationAliases = () => {
@@ -68,186 +81,102 @@ export const setupNuxtFilesIntegration = async (nuxt: Nuxt, options: NuxtFilesIn
             ['node', 'import'],
         )
     }
-    const graph = configSources(configPath, preparationAliases())
-    const inputHashes = Object.fromEntries(graph.files.map((path) => [path, fileHash(path)]))
-    let watcher: ReturnType<typeof watchFiles> | undefined
+    /** Advice only: Nuxt's installer cannot guarantee zero prompts/installs on every host. */
+    const report = async (diagnostics: DependencyDiagnostic[], previous: Set<string>) => {
+        const issues = dependencyIssues(diagnostics, previous)
+        if (!issues) return
+        const command = issues.packages.length
+            ? await getAddDependencyCommand(issues.packages, nuxt.options.rootDir, { dev: false }).catch(
+                  () => undefined,
+              )
+            : undefined
+        const fix = command
+            ? `Run: ${command}`
+            : issues.packages.length
+              ? `Add production dependencies: ${issues.packages.join(', ')}`
+              : undefined
+        logger.warn(formatDiagnostic(codes.NUXT_FILES_DEPENDENCIES({ details: issues.message, command: fix })))
+    }
     const environments = nuxt.options.nitro.static
         ? ['production', 'prerender']
         : [nuxt.options.envName || (nuxt.options.dev ? 'development' : 'production')]
-    const prepare = async () => {
-        let unconfigured = false
-        const result = await prepareFilesConfig({
-            configPath,
-            environments,
-            alias: preparationAliases(),
-            injectImports: injectConfigImports,
-            onUnconfigured: () => {
-                unconfigured = true
-            },
-            onSource: (filename) => {
-                const path = resolve(filename)
-                if (watcher) watcher.add([path])
-                else {
-                    if (!graph.files.includes(path)) graph.files.push(path)
-                    if (!Object.hasOwn(inputHashes, path)) inputHashes[path] = fileHash(path)
-                }
-            },
-        })
-        reportStorageConfiguration(configPath, unconfigured, nuxt.options.dev, (message) => logger.warn(message))
-        return result
-    }
-    let prepared
-    try {
-        prepared = await withFilesTask(terminal, 'Preparing Files configuration', prepare)
-    } catch (error) {
-        try {
-            await reportNuxtDependencyIssues(
-                diagnoseDependencies(
-                    sdk,
-                    graph.sdkImports.flatMap((subpath) => subpathDependencies(sdk, subpath)),
-                    preparationAliases(),
-                ),
-                dependencySession(nuxt.options.rootDir),
-                logger,
-                nuxt.options.rootDir,
-            )
-        } catch {
-            /* Supplementary advice must not replace the original configuration error. */
-        }
-        throw error
-    }
-    if (Object.entries(inputHashes).some(([path, hash]) => fileHash(path) !== hash)) {
-        throw new Error(
-            '[nuxt-files-sdk:config-changed] Files configuration changed during preparation. Retry preparation.',
-        )
-    }
+    const integration = await prepareFilesIntegration({
+        sdk,
+        configPath,
+        environments,
+        rootDir: nuxt.options.rootDir,
+        workspaceDir: nuxt.options.workspaceDir,
+        dev: nuxt.options.dev,
+        aliases: preparationAliases,
+        injectImports: injectConfigImports,
+        warn: (message) => logger.warn(message),
+        reportDependencies: report,
+        task: (label, work) => withFilesTask(terminal, label, work),
+        restart: async () => {
+            await nuxt.callHook('restart')
+        },
+        onClose: (close) => nuxt.hook('close', close),
+    })
+    if (!integration) return { active: false, nitro: major !== 0 }
+    const { prepared, inputHashes, requirements, previous } = integration
+    requireFilesGateway(prepared.routes.length, major !== 0)
 
-    if (nuxt.options.dev) {
-        const roots = new Set([nuxt.options.rootDir, nuxt.options.workspaceDir, ...graph.files.map(dirname)])
-        watcher = watchFiles(
-            [
-                ...graph.files,
-                sdk.manifestPath,
-                ...[...roots].flatMap((root) =>
-                    [
-                        'package.json',
-                        'bun.lock',
-                        'package-lock.json',
-                        'pnpm-lock.yaml',
-                        'yarn.lock',
-                        'node_modules/.package-lock.json',
-                    ].map((name) => resolve(root, name)),
-                ),
-            ],
-            async () => {
-                watcher?.add(configSources(configPath, preparationAliases()).files)
-                await withFilesTask(terminal, 'Updating Files configuration', prepare)
-                await nuxt.callHook('restart')
-            },
-            (error) => logger.warn(error instanceof Error ? error.message : String(error)),
-        )
-        nuxt.hook('close', () => watcher?.close())
-    }
-    if (!prepared) return false
-
-    const major = resolveServerVariant({ nitro2: 2, nitro3: 3, nuxt: 0 }) ?? 0
     // This observes native development shutdown; Registry initialization stays in generated runtime imports.
     if (nuxt.options.dev && major === 2) nuxt.hook('nitro:init', stopNitroDevReloadOnClose)
     let awsShims: string[] = []
-    if (
-        major === 2 &&
-        optionalAwsSdkDependencies(prepared.adapters, {
-            nitroMajor: major,
-            preset: 'cloudflare-module',
-            resolvable: () => false,
-        }).length
-    ) {
+    if (major === 2 && usesAwsSdk(prepared.adapters)) {
         nuxt.hook('nitro:init', (nitro) => {
             awsShims = wireNuxtNitroAwsOptions(nitro, { sdk, adapters: prepared.adapters, nitroMajor: major })
         })
     }
-    const capabilities = filesBuilderCapabilities(major === 2 ? 'nitro2' : major === 3 ? 'nitro3' : 'nuxt')
-    requireFilesGateway(prepared.routes.length > 0, capabilities.gateway)
-    const mode = nuxt.options.dev ? '.dev' : ''
-    const template = (name: string, contents: string): string =>
-        normalized(
-            addTemplate({
-                filename: `nuxt-files-sdk/${name}${mode}.mjs`,
-                write: true,
-                getContents: () => contents,
-            }).dst,
-        )
-    const selected = normalized(
-        addTemplate({
-            filename: `nuxt-files-sdk/selected${mode}.ts`,
-            write: true,
-            getContents: () => prepared.source,
-        }).dst,
-    )
-    const branches = environments
-        .flatMap((name) => [`raw[${JSON.stringify(`$${name}`)}]`, `raw.$env?.[${JSON.stringify(name)}]`])
-        .toReversed()
-    const resolved = template(
-        'resolved',
-        `import raw from ${JSON.stringify(selected)}\nimport { mergeFilesConfig } from ${JSON.stringify(runtimeFile('../config/merge.js'))}\nconst resolved = mergeFilesConfig(${[...branches, 'raw'].join(', ')})\nexport default { storage: resolved.storage, routes: resolved.routes }\n`,
-    )
-
-    const adapterDependencies = new Map(
-        prepared.adapters.map((adapter) => [adapter, subpathDependencies(sdk, `files-sdk/${adapter}`)]),
-    )
-    const requirementsFor = (preset?: string) =>
-        [...prepared.entries.values()].flatMap((entry) =>
-            storageDependencies(
-                entry,
-                deploymentTarget(preset),
-                typeof entry.storage.adapter === 'string' ? adapterDependencies.get(entry.storage.adapter)! : [],
-            ),
-        )
-    const requirements = requirementsFor(
+    const preset =
         'preset' in nuxt.options.nitro && typeof nuxt.options.nitro.preset === 'string'
             ? nuxt.options.nitro.preset
-            : undefined,
-    )
-    for (const subpath of graph.sdkImports) requirements.push(...subpathDependencies(sdk, subpath))
-    const diagnostics = diagnoseDependencies(sdk, requirements, preparationAliases())
-    const previous = dependencySession(nuxt.options.rootDir)
+            : undefined
+    const diagnostics = diagnoseDependencies(sdk, requirements(preset), preparationAliases())
     // Native Nitro resolves environment presets and server aliases after module setup.
     // Report its requirements only after that resolution and compatibility alias registration.
-    if (!major) await reportNuxtDependencyIssues(diagnostics, previous, logger, nuxt.options.rootDir)
-    if (major && requirements.length) {
+    if (!major) await report(diagnostics, previous)
+    else if (requirements(preset).length) {
         nuxt.hook('nitro:init', async (value) => {
             // oxlint-disable-next-line typescript/no-unsafe-type-assertion
             const native = value as { options: { preset: string; alias: Record<string, string> } }
-            const resolvedRequirements = requirementsFor(native.options.preset)
-            for (const subpath of graph.sdkImports) resolvedRequirements.push(...subpathDependencies(sdk, subpath))
-            await reportNuxtDependencyIssues(
-                diagnoseDependencies(sdk, resolvedRequirements, native.options.alias, awsShims),
+            await report(
+                diagnoseDependencies(sdk, requirements(native.options.preset), native.options.alias, awsShims),
                 previous,
-                logger,
-                nuxt.options.rootDir,
             )
         })
     }
-    watcher?.add(
-        requirements.flatMap(({ dependency, conditions }) => {
-            const result = resolvePackage(dependency, pathToFileURL(sdk.manifestPath), conditions)
-            return result.status === 'missing' ? [] : [result.package.manifestPath]
-        }),
-    )
 
+    const mode = nuxt.options.dev ? '.dev' : ''
+    const selected = template(`nuxt-files-sdk/selected${mode}.ts`, prepared.source)
+    const resolved = template(`nuxt-files-sdk/resolved${mode}.mjs`, resolvedSource(selected, environments))
     const hooksImport =
         major === 2
             ? "import { useNitroApp } from 'nitropack/runtime'"
             : major === 3
               ? "import { useNitroHooks } from 'nitro/app'"
               : ''
-    const callHook = major === 2 ? 'useNitroApp().hooks.callHook' : 'useNitroHooks().callHook'
     const registry = template(
-        'registry',
-        `import config from ${JSON.stringify(resolved)}\n${prepared.providers.imports}\nimport { configureFiles } from ${JSON.stringify(runtimeFile('../runtime/internal.js'))}\n${hooksImport}\n\nexport const registry = configureFiles(config, {\n  factories: { ${prepared.providers.factories} },\n  environment: ${JSON.stringify(prepared.environment)},\n  ${nuxt.options.dev ? `dependencies: ${JSON.stringify(diagnostics)},` : ''}\n  ${major ? `hooks: {\n    onAction: (event, storage) => ${callHook}('files:action', { event, storage }),\n    onError: (event, storage) => ${callHook}('files:error', { event, storage }),\n    onRetry: (event, storage) => ${callHook}('files:retry', { event, storage }),\n  },` : ''}\n})\n`,
+        `nuxt-files-sdk/registry${mode}.mjs`,
+        `import config from ${JSON.stringify(resolved)}
+${prepared.providers.imports}
+import { configureFiles } from ${JSON.stringify(runtimeFile('../runtime/internal.js'))}
+${hooksImport}
+
+export const registry = configureFiles(config, ${registryOptionsSource({
+            providers: prepared.providers,
+            environment: prepared.environment,
+            dependencies: nuxt.options.dev ? diagnostics : undefined,
+            callHook:
+                major === 2 ? 'useNitroApp().hooks.callHook' : major === 3 ? 'useNitroHooks().callHook' : undefined,
+        })})
+`,
     )
+    // Explicit imports and server auto-imports share the registry's import graph. Reference the
+    // registry binding: Nitro treats generated modules as side-effect free, so a bare import can be dropped.
     const runtime = template(
-        'runtime',
+        `nuxt-files-sdk/runtime${mode}.mjs`,
         `import { registry } from '#nuxt-files-sdk/registry'
 import { sync, transfer } from '#files-sdk'
 export const useServerFiles = name => name === undefined ? registry.get() : registry.get(name)
@@ -255,13 +184,6 @@ const files = value => typeof value === 'string' ? registry.get(value) : value
 export const syncFiles = (source, destination, options) => sync(files(source), files(destination), options)
 export const transferFiles = (source, destination, options) => transfer(files(source), files(destination), options)
 `,
-    )
-    addTypeTemplate(
-        {
-            filename: `nuxt-files-sdk/runtime${mode}.d.ts`,
-            getContents: () => `export * from ${JSON.stringify(runtimeFile('../runtime.js'))}\n`,
-        },
-        { nuxt: false },
     )
     nuxt.options.alias['nuxt-files-sdk/runtime'] = runtime
     nuxt.options.alias['#nuxt-files-sdk/registry'] = registry
@@ -323,41 +245,16 @@ declare global {
 
     for (const [index, route] of prepared.routes.entries()) {
         const handler = template(
-            `gateway-${index}`,
-            `import { defineEventHandler, deriveSecret } from 'nuxt/server'
-import config from ${JSON.stringify(resolved)}
-import { createFilesRouter } from '#files-sdk/api'
-import { useServerFiles } from 'nuxt-files-sdk/runtime'
-import { resolveGatewaySecret } from ${JSON.stringify(runtimeFile('../runtime/gateway-secret.js'))}
-${nuxt.options.dev ? `import { developmentConfigCurrent } from ${JSON.stringify(runtimeFile('../runtime/development.js'))}\nconst inputHashes = ${JSON.stringify(inputHashes)}` : ''}
-const route = config.routes[${index}]
-let secretPromise
-const gatewaySecret = () => secretPromise ??= resolveGatewaySecret(
-  route.secret,
-  typeof process === 'undefined' ? undefined : process.env?.FILES_API_SECRET,
-  () => deriveSecret(${JSON.stringify(`nuxt-files-sdk:gateway:${route.path}`)}),
-).catch(error => {
-  secretPromise = undefined
-  throw error
-})
-let sharedRouter
-const makeRouter = (event, secret) => createFilesRouter({
-  ...route,
-  files: () => useServerFiles(${route.storage === undefined ? '' : JSON.stringify(route.storage)}),
-  secret,
-  authorize: route.authorize && ((context) => route.authorize({ ...context, event })),
-})
-export default defineEventHandler(async event => {
-  ${nuxt.options.dev ? "if (!developmentConfigCurrent(inputHashes)) return new Response('Files configuration is being updated.', { status: 503 })" : ''}
-  const secret = await gatewaySecret()
-  const router = route.authorize
-    ? makeRouter(event, secret)
-    : (sharedRouter ??= makeRouter(event, secret))
-  return router.handle(event.req)
-})
-`,
+            `nuxt-files-sdk/gateway-${index}${mode}.mjs`,
+            gatewaySource({
+                index,
+                path: route.path,
+                storage: route.storage,
+                resolved,
+                inputHashes: nuxt.options.dev ? inputHashes : undefined,
+            }),
         )
         addServerHandler({ route: route.path, handler: { nuxt: handler } })
     }
-    return true
+    return { active: true, nitro: major !== 0 }
 }

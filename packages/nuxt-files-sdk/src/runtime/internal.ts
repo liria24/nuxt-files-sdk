@@ -1,6 +1,7 @@
 import type { Files } from 'files-sdk'
 
 import type { FilesConfig } from '../config'
+import { runtimeDiagnostics } from './diagnostics'
 import { FilesRegistry, type RegistryDiagnostic } from './registry'
 
 let registry: FilesRegistry | undefined
@@ -32,6 +33,6 @@ export const inspectFiles = (): ReturnType<FilesRegistry['inspect']> =>
     }
 
 export const getFiles = (name?: string): Files => {
-    if (!registry) throw new Error('[nuxt-files-sdk:not-configured] The Files registry has not been configured.')
+    if (!registry) throw runtimeDiagnostics.NUXT_FILES_NOT_CONFIGURED()
     return name === undefined ? registry.get() : (registry.get as (storage: string) => Files)(name)
 }

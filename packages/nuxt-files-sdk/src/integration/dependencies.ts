@@ -6,7 +6,6 @@ export interface DependencyRequirement {
     subpath: string
     dependency: string
     necessity: 'required' | 'conditional' | 'unknown'
-    stage: 'import' | 'construction' | 'operation'
     reason: string
     conditions?: string[]
 }
@@ -35,14 +34,12 @@ export const storageDependencies = (
     const requirement = (
         dependency: string,
         necessity: DependencyRequirement['necessity'],
-        stage: DependencyRequirement['stage'],
         reason: string,
     ): DependencyRequirement => ({
         ...(entry.name === undefined ? {} : { storage: entry.name }),
         subpath,
         dependency,
         necessity,
-        stage,
         reason,
     })
     const result = imports.map((entryImport) => ({
@@ -70,7 +67,6 @@ export const storageDependencies = (
                     requirement(
                         dependency,
                         usesAws ? 'required' : 'unknown',
-                        'operation',
                         'AWS engine selected at runtime unless client is explicit',
                     ),
                 ),
@@ -81,7 +77,6 @@ export const storageDependencies = (
             requirement(
                 '@aws-sdk/lib-storage',
                 usesAws ? 'conditional' : 'unknown',
-                'operation',
                 'Multipart, progress or unknown-length uploads only',
             ),
         )
@@ -94,19 +89,13 @@ export const storageDependencies = (
         if (!injectedBucket) {
             if (!app || unknown)
                 result.push({
-                    ...requirement(
-                        'firebase-admin/app',
-                        unknown ? 'unknown' : 'required',
-                        'construction',
-                        'Create the Firebase app',
-                    ),
+                    ...requirement('firebase-admin/app', unknown ? 'unknown' : 'required', 'Create the Firebase app'),
                     conditions: ['node', 'require'],
                 })
             result.push({
                 ...requirement(
                     'firebase-admin/storage',
                     unknown ? 'unknown' : 'required',
-                    'construction',
                     'Resolve a bucket from the Firebase app',
                 ),
                 conditions: ['node', 'require'],

@@ -1,3 +1,5 @@
+import { runtimeDiagnostics } from './diagnostics'
+
 /** Resolve on the server only. Never serialize the resolved value during generation. */
 export const resolveGatewaySecret = async (
     routeSecret: string | undefined,
@@ -7,5 +9,5 @@ export const resolveGatewaySecret = async (
     if (routeSecret) return routeSecret
     if (environmentSecret) return environmentSecret
     if (derive) return derive()
-    throw new Error('[nuxt-files-sdk:gateway-secret] Standalone Nitro requires route.secret or FILES_API_SECRET.')
+    throw runtimeDiagnostics.NUXT_FILES_GATEWAY_SECRET()
 }

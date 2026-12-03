@@ -1,5 +1,4 @@
-const isObject = (value: unknown): value is Record<string, unknown> =>
-    value !== null && typeof value === 'object' && !Array.isArray(value)
+import { isObject } from '../runtime/normalize'
 
 const merge = (override: unknown, base: unknown, scope?: 'root' | 'storage' | 'entry'): unknown => {
     if (override === undefined) return base
@@ -24,12 +23,24 @@ const merge = (override: unknown, base: unknown, scope?: 'root' | 'storage' | 'e
     return result
 }
 
-/** c12 merger with Files provider boundaries and replacement arrays. Sources are highest priority first. */
-export const mergeFilesConfig = (
-    ...sources: Array<Record<string, unknown> | null | undefined>
-): Record<string, unknown> => {
-    return sources.reduceRight<Record<string, unknown>>((base, source) => {
+/** Merge with Files provider boundaries and replacement arrays. Sources are highest priority first. */
+export const mergeFilesConfig = (...sources: unknown[]): Record<string, unknown> =>
+    sources.reduceRight<Record<string, unknown>>((base, source) => {
         const value = merge(source, base, 'root')
         return isObject(value) ? value : base
     }, {})
+
+/**
+ * Apply environment overrides to a raw config, at build time and in the generated runtime alike.
+ * Later environments win, and `$env.<name>` wins over `$<name>`.
+ */
+export const selectFilesEnvironment = (
+    raw: Record<string, unknown>,
+    environments: readonly string[],
+): Record<string, unknown> => {
+    const named = isObject(raw.$env) ? raw.$env : {}
+    return mergeFilesConfig(
+        ...environments.flatMap((name) => [raw[`$${name}`], named[name]]).toReversed(),
+        Object.fromEntries(Object.entries(raw).filter(([key]) => !key.startsWith('$'))),
+    )
 }

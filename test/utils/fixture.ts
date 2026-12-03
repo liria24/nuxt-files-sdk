@@ -10,80 +10,46 @@ import { createTest } from '@nuxt/test-utils/e2e'
 export const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url))
 export const fixtureDirectory = (name: string) => resolve(repositoryRoot, 'test/fixtures', name)
 
-export const unusedPlugins = [
-    'audit',
-    'cache',
-    'compression',
-    'encryption',
-    'failover',
-    'tiering',
-    'tracing',
-    'usage',
-    'zip',
-]
-
 export const runCommand = (
     command: string,
     args: string[],
     options: { cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number; signal?: AbortSignal } = {},
 ): Promise<string> =>
     new Promise((resolveOutput, reject) => {
-        if (options.signal?.aborted) {
-            reject(new Error('Command cancelled before startup'))
-            return
-        }
-        const cwd = options.cwd ?? repositoryRoot
+        options.signal?.throwIfAborted()
         const child = spawn(command, args, {
-            cwd,
+            cwd: options.cwd ?? repositoryRoot,
             env: { ...process.env, ...options.env },
             detached: process.platform !== 'win32',
             stdio: ['ignore', 'pipe', 'pipe'],
         })
         let output = ''
-        let cancellation: Promise<void> | undefined
-        let cancellationReason: string | undefined
+        let failure: string | undefined
         const cancel = (reason: string) => {
-            if (cancellation) return
-            cancellationReason = reason
-            // Enumeration happens before signalling, so npm's script descendants remain scoped.
-            cancellation = closeOwnedProcess(child, { cwd })
-                .catch((error: unknown) => {
-                    cancellationReason += `\nCommand cleanup: ${String(error)}`
-                })
-                .then(() => {
-                    reject(new Error(`${command} ${args.join(' ')} cancelled: ${cancellationReason}\n${output}`))
-                })
+            failure ??= reason
+            void closeOwnedProcess(child, { timeout: 5000 }).catch(() => {})
         }
-        const abort = () => cancel('Command cancelled by session deadline')
-        const timeout = setTimeout(
-            () => cancel(`Command exceeded ${options.timeout ?? 290_000}ms`),
-            options.timeout ?? 290_000,
-        )
-        timeout.unref()
+        const limit = options.timeout ?? 290_000
+        const timer = setTimeout(() => cancel(`exceeded ${limit}ms`), limit)
+        const abort = () => cancel('cancelled')
         options.signal?.addEventListener('abort', abort, { once: true })
+        const settle = () => {
+            clearTimeout(timer)
+            options.signal?.removeEventListener('abort', abort)
+        }
         child.stdout.on('data', (chunk) => (output += chunk))
         child.stderr.on('data', (chunk) => (output += chunk))
         child.once('error', (error) => {
-            clearTimeout(timeout)
-            options.signal?.removeEventListener('abort', abort)
+            settle()
             reject(error)
         })
         child.once('close', (code) => {
-            clearTimeout(timeout)
-            options.signal?.removeEventListener('abort', abort)
-            void (async () => {
-                if (cancellation) await cancellation
-                if (cancellationReason || code !== 0)
-                    reject(
-                        new Error(
-                            `${command} ${args.join(' ')} failed (${code})${cancellationReason ? `: ${cancellationReason}` : ''}\n${output}`,
-                        ),
-                    )
-                else resolveOutput(output)
-            })()
+            settle()
+            if (failure || code !== 0)
+                reject(new Error(`${command} ${args.join(' ')} failed (${failure ?? code})\n${output}`))
+            else resolveOutput(output)
         })
     })
-
 let packageBuild: Promise<string> | undefined
 
 export const buildPackage = async (): Promise<string> => {
@@ -289,248 +255,56 @@ export const startFixtureServer = async (
     }
 }
 
-// Bounded system utilities must not recursively enumerate themselves on timeout.
-const processUtility = (command: string, args: string[], cwd: string, timeout = 10_000): Promise<string> =>
-    new Promise((done, fail) => {
-        const started = Date.now()
-        execFile(command, args, { cwd, timeout, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
-            if (error)
-                fail(
-                    new Error(
-                        `${command} process utility failed after ${Date.now() - started}ms (limit ${timeout}ms; code=${String(error.code)}; signal=${String(error.signal)}; killed=${String(error.killed)}): ${error.message}\n${stderr}`,
-                        { cause: error },
-                    ),
-                )
-            else done(stdout)
-        })
-    })
+const exited = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null
 
-const ownedPidAlive = (pid: number): boolean => {
+const waitForExit = (child: ChildProcess, timeout: number): Promise<boolean> =>
+    exited(child)
+        ? Promise.resolve(true)
+        : new Promise((done) => {
+              const onExit = () => {
+                  clearTimeout(timer)
+                  done(true)
+              }
+              const timer = setTimeout(() => {
+                  child.off('exit', onExit)
+                  done(false)
+              }, timeout)
+              child.once('exit', onExit)
+          })
+
+/** Signal a spawned process tree: its process group on POSIX, `taskkill /T` on Windows. */
+const signalTree = async (child: ChildProcess, signal: 'SIGTERM' | 'SIGKILL'): Promise<void> => {
+    if (!child.pid) return
+    if (process.platform === 'win32') {
+        if (!exited(child))
+            await new Promise<void>((done) =>
+                execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => done()),
+            )
+        return
+    }
     try {
-        process.kill(pid, 0)
-        return true
+        process.kill(-child.pid, signal)
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
-        throw new Error(`Owned PID ${pid} liveness probe failed: ${String(error)}`, { cause: error })
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
     }
 }
 
-/** Terminate only this handle and its captured owned tree/group, within bounded waits. */
+/** Stop a spawned process (through an IPC message when given), then force-kill whatever remains. */
 export const closeOwnedProcess = async (
     child: ChildProcess,
-    options: {
-        cwd?: string
-        reported?: ReadonlySet<number>
-        ipcMessage?: string
-        onProgress?: (event: object) => void
-    } = {},
+    options: { ipcMessage?: string; timeout?: number } = {},
 ): Promise<void> => {
-    const started = performance.now()
-    const observe = (phase: string, data: object = {}) =>
-        options.onProgress?.({
-            phase,
-            atMs: Number(process.hrtime.bigint() / 1_000_000n),
-            ms: performance.now() - started,
-            ...data,
-        })
-    observe('cleanup-start', { pid: child.pid })
-    child.once('exit', (code, signal) => observe('root-exit', { pid: child.pid, code, signal }))
-    const cwd = options.cwd ?? repositoryRoot
-    const owned = new Set(options.reported)
-    const captured = new Set<number>()
-    const depth = new Map<number, number>()
-    const errors: string[] = []
-    const retired = new Set<number>()
-    let lastAlivePid: number | undefined
-    const closed = () => child.exitCode !== null || child.signalCode !== null
-    // The exact child's exit witness is stronger than a new probe of its reusable numeric PID.
-    const alive = async (pid: number, deadline: number): Promise<boolean> => {
-        if (pid === child.pid) return !closed()
-        if (retired.has(pid)) return false
-        try {
-            const present = ownedPidAlive(pid)
-            if (!present) retired.add(pid)
-            return present
-        } catch (error) {
-            if (process.platform !== 'win32' || ((error as Error).cause as NodeJS.ErrnoException)?.code !== 'EPERM')
-                throw error
-            const origin = [captured.has(pid) && 'captured', options.reported?.has(pid) && 'reported']
-                .filter(Boolean)
-                .join('/')
-            // A fallback phase must not grant an inaccessible PID a fresh observation budget.
-            const remaining = Math.min(5000, Math.min(deadline, cleanupDeadline) - Date.now())
-            if (remaining <= 0)
-                throw new Error(`${String(error)} (${origin}; exit reconciliation budget exhausted)`, { cause: error })
-            try {
-                const rows: unknown = JSON.parse(
-                    await processUtility(
-                        'powershell.exe',
-                        [
-                            '-NoProfile',
-                            '-NonInteractive',
-                            '-Command',
-                            `ConvertTo-Json -InputObject @(Get-CimInstance -ClassName Win32_Process -Filter 'ProcessId = ${pid}' -Property ProcessId -ErrorAction Stop | Select-Object ProcessId) -Compress`,
-                        ],
-                        cwd,
-                        remaining,
-                    ),
-                )
-                if (
-                    !Array.isArray(rows) ||
-                    rows.some(
-                        (row: unknown) =>
-                            !row || typeof row !== 'object' || !('ProcessId' in row) || row.ProcessId !== pid,
-                    )
-                )
-                    throw new Error('Invalid Windows process reconciliation result', { cause: error })
-                if (rows.length === 0) {
-                    // Successful absence is an exit witness. Never adopt a later reuse of this number.
-                    retired.add(pid)
-                    return false
-                }
-            } catch (reconciliationError) {
-                throw new Error(
-                    `${String(error)} (${origin}; exit reconciliation failed: ${String(reconciliationError)})`,
-                    {
-                        cause: reconciliationError,
-                    },
-                )
-            }
-            // Presence is not an exit witness. Re-observe within the original cleanup deadline.
-            return true
+    if (!exited(child)) {
+        if (options.ipcMessage && child.connected) child.send(options.ipcMessage)
+        else await signalTree(child, 'SIGTERM')
+        if (!(await waitForExit(child, options.timeout ?? 20_000))) {
+            await signalTree(child, 'SIGKILL')
+            if (!(await waitForExit(child, 10_000))) throw new Error(`Process ${child.pid} survived forced cleanup`)
         }
     }
-    const anyAlive = async (deadline: number): Promise<boolean> => {
-        if (!closed()) {
-            lastAlivePid = child.pid
-            return true
-        }
-        for (const pid of owned)
-            if (await alive(pid, deadline)) {
-                lastAlivePid = pid
-                return true
-            }
-        return false
-    }
-    if (child.pid) {
-        owned.add(child.pid)
-        captured.add(child.pid)
-        depth.set(child.pid, 0)
-    }
-    try {
-        if (process.platform === 'win32') {
-            const raw = JSON.parse(
-                await processUtility(
-                    'powershell.exe',
-                    [
-                        '-NoProfile',
-                        '-NonInteractive',
-                        '-Command',
-                        'Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId -ErrorAction Stop | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress',
-                    ],
-                    cwd,
-                    30_000,
-                ),
-            ) as { ProcessId: number; ParentProcessId: number } | { ProcessId: number; ParentProcessId: number }[]
-            const rows = Array.isArray(raw) ? raw : [raw]
-            let changed = true
-            while (changed) {
-                changed = false
-                for (const row of rows)
-                    if (captured.has(row.ParentProcessId) && !captured.has(row.ProcessId)) {
-                        captured.add(row.ProcessId)
-                        owned.add(row.ProcessId)
-                        depth.set(row.ProcessId, (depth.get(row.ParentProcessId) ?? 0) + 1)
-                        changed = true
-                    }
-            }
-        } else {
-            const raw = await processUtility('ps', ['-eo', 'pid=,pgid='], cwd)
-            for (const row of raw.trim().split('\n')) {
-                const [pid, group] = row.trim().split(/\s+/u).map(Number)
-                if (pid && group === child.pid) {
-                    captured.add(pid)
-                    owned.add(pid)
-                }
-            }
-        }
-    } catch (error) {
-        errors.push(`Owned-process enumeration failed: ${String(error)}`)
-    }
-    observe('tree-captured', { pids: [...captured] })
-    if (!closed()) {
-        if (options.ipcMessage && child.connected) {
-            observe('stop-send')
-            await new Promise<void>((done) => {
-                const timeout = setTimeout(() => {
-                    errors.push('Native shutdown IPC send timed out')
-                    done()
-                }, 2000)
-                try {
-                    child.send(options.ipcMessage!, (error) => {
-                        clearTimeout(timeout)
-                        if (error) errors.push(`Native shutdown IPC failed: ${error.message}`)
-                        observe('stop-sent', { error: error?.message })
-                        done()
-                    })
-                } catch (error) {
-                    clearTimeout(timeout)
-                    errors.push(String(error))
-                    done()
-                }
-            })
-        } else if (options.ipcMessage && process.platform === 'win32') {
-            errors.push('Windows native shutdown IPC channel is unavailable')
-        } else child.kill('SIGTERM')
-    }
-    const cleanupDeadline = Date.now() + 20_000
-    while (Date.now() < cleanupDeadline && (await anyAlive(cleanupDeadline)))
-        await new Promise((done) => setTimeout(done, 100))
-    if (await anyAlive(cleanupDeadline)) {
-        observe('force-start', { alive: lastAlivePid })
-        errors.push(
-            `Native process shutdown exceeded its cleanup deadline (alive=${lastAlivePid}; root=${child.pid}, exit=${child.exitCode}, signal=${child.signalCode}; reported=${[...(options.reported ?? [])].join(',')}; captured=${[...captured].join(',')})`,
-        )
-        if (process.platform === 'win32') {
-            // The supervisor can exit before a descendant: use the pre-shutdown snapshot.
-            const fallbackDeadline = Date.now() + 10_000
-            const survivors: number[] = []
-            for (const pid of captured) if (await alive(pid, fallbackDeadline)) survivors.push(pid)
-            survivors.sort((a, b) => (depth.get(b) ?? 0) - (depth.get(a) ?? 0))
-            for (const pid of survivors) {
-                if (Date.now() >= fallbackDeadline) {
-                    errors.push('Scoped Windows fallback exceeded its total budget')
-                    break
-                }
-                if (!(await alive(pid, fallbackDeadline))) continue
-                const remaining = fallbackDeadline - Date.now()
-                if (remaining <= 0) {
-                    errors.push('Scoped Windows fallback exceeded its total budget')
-                    break
-                }
-                try {
-                    await processUtility('taskkill', ['/PID', String(pid), '/T', '/F'], cwd, remaining)
-                } catch (error) {
-                    if (await alive(pid, fallbackDeadline))
-                        errors.push(`Scoped Windows fallback failed for ${pid}: ${String(error)}`)
-                }
-            }
-        } else if (child.pid) {
-            try {
-                process.kill(-child.pid, 'SIGKILL')
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== 'ESRCH') errors.push(String(error))
-            }
-        }
-    }
-    const forcedDeadline = Date.now() + 10_000
-    while (Date.now() < forcedDeadline && (await anyAlive(forcedDeadline)))
-        await new Promise((done) => setTimeout(done, 100))
-    if (await anyAlive(forcedDeadline)) errors.push('Captured owned processes survived bounded cleanup')
-    observe('cleanup-complete', { errors })
-    if (errors.length) throw new Error(errors.join('\n'))
+    // Reap descendants that outlived a graceful root exit.
+    if (process.platform !== 'win32') await signalTree(child, 'SIGKILL')
 }
-
 export const packPackage = async (): Promise<{ directory: string; tarball: string }> => {
     const directory = join(tmpdir(), `nuxt-files-sdk-${crypto.randomUUID()}`)
     await mkdir(directory, { recursive: true })

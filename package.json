@@ -34,11 +34,9 @@
         "test:nitro3": "vp test run --project nitro-v3",
         "test:consumer": "vp test run --project artifact --project consumer --project cli",
         "test:size": "vp test run --project bundle",
-        "benchmark": "bun test/benchmark.ts",
         "benchmark:integration": "bun test/benchmark-integration.ts",
         "docs:prepare": "bun run build && bun run --cwd=docs prepare:types",
         "test:vite-server": "vp test run --project vite-server",
-        "bundle:size": "bun run build && bun scripts/measure-bundles.mjs --package-root packages/nuxt-files-sdk",
         "test:compatibility": "vp test run --project consumer",
         "test:cli": "vp test run --project cli",
         "test:package": "vp test run --project artifact"
@@ -58,7 +56,6 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
         "vite-plus": "1.8.0",
         "vitest": "5.1.1",
-        "vscode-jsonrpc": "^10.0.2",
         "yaml": "^2.9.1"
     },
     "overrides": {

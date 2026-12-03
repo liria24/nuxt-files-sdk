@@ -4,12 +4,19 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { resolveModulePath } from 'exsolve'
-import { getPackageInfoSync, resolveModule } from 'local-pkg'
 import { exports as resolveExports } from 'resolve.exports'
 
-export type PackageManifest = NonNullable<ReturnType<typeof getPackageInfoSync>>['packageJson'] & {
+import { diagnostics } from '../diagnostics'
+
+export interface PackageManifest {
     name: string
     version: string
+    main?: string
+    exports?: unknown
+    dependencies?: Record<string, string>
+    optionalDependencies?: Record<string, string>
+    peerDependencies?: Record<string, string>
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>
 }
 
 export interface PackageInfo {
@@ -18,25 +25,16 @@ export interface PackageInfo {
     root: string
 }
 
-const packageName = (specifier: string): string =>
+/** The package name of a bare specifier, including its scope. */
+export const packageName = (specifier: string): string =>
     specifier
         .split('/')
         .slice(0, specifier.startsWith('@') ? 2 : 1)
         .join('/')
 
-/** Resolve first to keep local-pkg silent when an optional dependency is absent. */
+/** Find a package's manifest from its importer; a package can expose only subpaths, so never resolve its root. */
 export const packageInfo = (specifier: string, from: URL): PackageInfo | undefined => {
     const name = packageName(specifier)
-    const entry = resolveModule(specifier, { paths: [from.href] })
-    if (entry) {
-        const info = getPackageInfoSync(entry)
-        if (info?.packageJson.name === name) {
-            const manifestPath = realpathSync(info.packageJsonPath)
-            const manifest = { ...info.packageJson, name, version: info.version ?? '' }
-            return { manifest, manifestPath, root: dirname(manifestPath) }
-        }
-    }
-    // A package can expose only subpaths. Failed root resolution does not prove absence.
     for (const directory of createRequire(from).resolve.paths(name) ?? []) {
         const path = join(directory, name, 'package.json')
         if (!existsSync(path)) continue
@@ -47,7 +45,6 @@ export const packageInfo = (specifier: string, from: URL): PackageInfo | undefin
     }
     return undefined
 }
-
 export const resolvePackage = (
     specifier: string,
     from: URL,
@@ -66,9 +63,7 @@ export const resolvePackage = (
 
 export const resolveOwnedSdk = (from = import.meta.url): PackageInfo => {
     const result = resolvePackage('files-sdk', new URL(from))
-    if (result.status !== 'resolved') {
-        throw new Error('[nuxt-files-sdk:sdk-resolution] The owned Files SDK dependency could not be resolved.')
-    }
+    if (result.status !== 'resolved') throw diagnostics.NUXT_FILES_SDK_RESOLUTION()
     return result.package
 }
 
@@ -100,7 +95,7 @@ const publicEntry = (info: PackageInfo, specifier: string, conditions: string[])
 
 export const sdkEntry = (sdk: PackageInfo, subpath: string, conditions = ['node', 'import']): string => {
     const entry = publicEntry(sdk, subpath, conditions)
-    if (!entry) throw new Error(`[nuxt-files-sdk:sdk-exports] Cannot resolve public entry ${subpath}.`)
+    if (!entry) throw diagnostics.NUXT_FILES_SDK_EXPORTS({ reason: `Cannot resolve public entry ${subpath}.` })
     return entry.replaceAll('\\', '/')
 }
 
@@ -111,7 +106,7 @@ export const sdkAliases = (sdk: PackageInfo, conditions = ['node', 'import']): R
             .toSorted((a, b) => b.length - a.length)
             .map((key) => {
                 if (key !== '.' && (!key.startsWith('./') || key.includes('*'))) {
-                    throw new Error(`[nuxt-files-sdk:sdk-exports] Unsupported public export pattern: ${key}`)
+                    throw diagnostics.NUXT_FILES_SDK_EXPORTS({ reason: `Unsupported public export pattern: ${key}` })
                 }
                 const suffix = key === '.' ? '' : key.slice(1)
                 return [`#files-sdk${suffix}`, sdkEntry(sdk, `files-sdk${suffix}`, conditions)]
@@ -133,7 +128,7 @@ export const registerSdkAliases = (
         node ??= sdkAliases(sdk)
         browser ??= sdkAliases(sdk, ['browser', 'import'])
         if (![node[name], browser[name]].includes(normalized)) {
-            throw new Error(`[nuxt-files-sdk:reserved-alias] ${name} must refer to the owned Files SDK.`)
+            throw diagnostics.NUXT_FILES_RESERVED_ALIAS({ alias: name })
         }
     }
     return { ...selected, ...Object.fromEntries(Object.entries(aliases).filter(([name]) => !(name in selected))) }

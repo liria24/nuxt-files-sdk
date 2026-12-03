@@ -13,7 +13,7 @@
                 "src/integration/nitro-event.ts!",
                 "src/runtime/{internal,development,gateway-secret}.ts!",
                 "src/config/merge.ts!",
-                "src/devtools/{files-read,files-write,nuxt-v3-handler,snapshot,token,client/app}.ts!"
+                "src/devtools/{files,nuxt-v3-handler,snapshot,token,client/app}.ts!"
             ],
             "ignoreDependencies": ["@arethetypeswrong/cli", "@vitejs/devtools-kit", "publint"],
             "ignoreIssues": {

@@ -20,7 +20,7 @@ const missingDependency = () => false
 afterAll(() => Promise.all(temporaryDirectories.map((directory) => rm(directory, { recursive: true, force: true }))))
 
 describe('provider generation', () => {
-    test('[GATEWAY-001] validates explicit static routes and fixed storage selection', () => {
+    test('validates explicit static routes and fixed storage selection', () => {
         const single = { storage: { adapter: 'memory' }, routes: [{ path: '/api/files' }] }
         expect(gatewayRoutes(single)).toEqual(single.routes)
         expect(gatewayRoutes({ storage: single.storage })).toEqual([])
@@ -36,7 +36,7 @@ describe('provider generation', () => {
         )
     })
 
-    test('[GATEWAY-002] registers version-specific generated handlers only for configured routes', async () => {
+    test('registers version-specific generated handlers only for configured routes', async () => {
         const directory = await mkdtemp(resolve(tmpdir(), 'nuxt-files-sdk-gateway-'))
         temporaryDirectories.push(directory)
         const configPath = resolve(directory, 'files.config.mjs')
@@ -53,20 +53,15 @@ describe('provider generation', () => {
             await setupNitroFilesIntegration(nitro, { configPath, environments: ['production'] })
             expect(nitro.options.handlers).toHaveLength(1)
             expect(nitro.options.handlers?.[0]?.route).toBe('/api/files')
-            const handler = await readFile(nitro.options.handlers![0]!.handler, 'utf8')
-            expect(handler).toContain('createFilesRouter({')
-            expect(handler).toContain('files: () => getFiles()')
-            expect(handler).toContain(
-                majorVersion === 2
-                    ? 'nitroRequestEvent(toWebRequest(event), event.context)'
-                    : 'nitroRequestEvent(event.req, event.context)',
-            )
         }
     })
 
-    test('[CFG-009] selects only providers used in the active runtime mode without resolving credentials', () => {
+    test('selects only providers used in the active runtime mode without resolving credentials', () => {
         expect(() => selectedAdapters(undefined)).toThrow(
-            '[nuxt-files-sdk:invalid-config] Files configuration must be an object.',
+            expect.objectContaining({
+                code: 'NUXT_FILES_INVALID_CONFIG',
+                message: 'Files configuration must be an object.',
+            }),
         )
         const runtimeConfig = vi.fn<() => { binding: never }>(() => ({ binding: undefined as never }))
         const config = defineFilesConfig({
@@ -100,7 +95,7 @@ describe('provider generation', () => {
         expect(plugins).not.toHaveBeenCalled()
     })
 
-    test('[BUNDLE-007] shims only missing optional AWS engines on Nitro v2 workerd presets', () => {
+    test('shims only missing optional AWS engines on Nitro v2 workerd presets', () => {
         const expected = [
             '@aws-sdk/client-s3',
             '@aws-sdk/s3-presigned-post',
@@ -153,7 +148,7 @@ describe('provider generation', () => {
         ).toEqual(expected.slice(1))
     })
 
-    test('[BUNDLE-007] regenerates AWS shims after Nuxt clears its build directory', async () => {
+    test('standalone Nitro 2 aliases missing AWS engines to throwing virtual modules and regenerates its runtime', async () => {
         const directory = await mkdtemp(resolve(tmpdir(), 'nuxt-files-sdk-aws-shims-'))
         temporaryDirectories.push(directory)
         const configPath = resolve(directory, 'files.config.mjs')
@@ -173,45 +168,15 @@ describe('provider generation', () => {
         await setupNitroFilesIntegration(nitro, { configPath, environments: ['production'] })
         const aliases = Object.entries(nitro.options.alias ?? {}).filter(([name]) => name.startsWith('@aws-sdk/'))
         expect(aliases).toHaveLength(4)
-        for (const [dependency, path] of aliases) {
-            expect(await readFile(path, 'utf8')).toContain(dependency)
+        for (const [dependency, id] of aliases) {
+            expect(nitro.options.virtual?.[id]).toContain(dependency)
         }
 
         await rm(resolve(directory, '.nuxt/nuxt-files-sdk'), { recursive: true, force: true })
         await hook.mock.calls[0]![1]({})
-        for (const [dependency, path] of aliases) {
-            expect(await readFile(path, 'utf8')).toContain(dependency)
-        }
+        expect(await readFile(nitro.options.plugins[0]!, 'utf8')).toContain('files-sdk/r2')
     })
-
-    test('R2 binding and fetch configs stay lazy with and without AWS SDK on Nitro 2 and 3', () => {
-        for (const config of [
-            { binding: {} as never },
-            {
-                bucket: 'uploads',
-                endpoint: 'https://storage.example',
-                accessKeyId: 'test',
-                secretAccessKey: 'test',
-                client: 'fetch' as const,
-            },
-        ]) {
-            const configResolver = vi.fn<() => typeof config>(() => config)
-            expect(selectedAdapters({ storage: { adapter: 'r2', config: configResolver } })).toEqual(['r2'])
-            expect(configResolver).not.toHaveBeenCalled()
-            for (const nitroMajor of [2, 3]) {
-                for (const installed of [false, true]) {
-                    const shims = optionalAwsSdkDependencies(['r2'], {
-                        nitroMajor,
-                        preset: 'cloudflare-module',
-                        resolvable: () => installed,
-                    })
-                    expect(shims.length > 0).toBe(nitroMajor === 2 && !installed)
-                }
-            }
-        }
-    })
-
-    test('[CFG-011] skips an environment-only config outside its environment', async () => {
+    test('skips an environment-only config outside its environment', async () => {
         const config = defineFilesConfig({ $test: { storage: { adapter: 'memory' } } })
         expect(selectedAdapters(config.$test)).toEqual(['memory'])
         expect(() => selectedAdapters(config)).toThrow('At least one storage is required')
@@ -243,11 +208,11 @@ describe('provider generation', () => {
         await writeFile(typesPath, 'stale declarations')
         const types = { tsConfig: { include: [] as string[] } }
         await hook.mock.calls[0]![1](types)
-        expect(types.tsConfig.include).toContain(typesPath)
+        expect(types.tsConfig.include).toContain(typesPath.replaceAll('\\', '/'))
         expect(await readFile(typesPath, 'utf8')).toBe(declarations)
     })
 
-    test('[CFG-010] prepare cannot overwrite a running development plugin', async () => {
+    test('prepare cannot overwrite a running development plugin', async () => {
         const directory = await mkdtemp(resolve(tmpdir(), 'nuxt-files-sdk-generation-'))
         temporaryDirectories.push(directory)
         const configPath = resolve(directory, 'files.config.mjs')

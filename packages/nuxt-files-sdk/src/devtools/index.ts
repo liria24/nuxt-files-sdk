@@ -11,15 +11,18 @@ import {
     FILES_TOKEN_PATH,
 } from './paths'
 
-const authenticatedHandler = (name: string, path: string, environmentKey: string): string => {
+/** A Nitro-worker handler that receives the development token secret from the process environment. */
+const authenticatedHandler = (name: string, handler: string, environmentKey: string): string => {
     const template = addTemplate({
         filename: `nuxt-files-sdk/devtools-${name}.mjs`,
         write: true,
         getContents: () =>
-            `import { registry } from '#nuxt-files-sdk/registry'\nimport { defineEventHandler } from 'nuxt/server'\nimport handler from ${JSON.stringify(path.replaceAll('\\', '/'))}\nvoid registry\nexport default defineEventHandler(event => handler(event, process.env[${JSON.stringify(environmentKey)}] || ''))\n`,
+            `import { registry } from '#nuxt-files-sdk/registry'\nimport { defineEventHandler } from 'nuxt/server'\n${handler}\nvoid registry\nexport default defineEventHandler(event => handler(event, process.env[${JSON.stringify(environmentKey)}] || ''))\n`,
     })
     return template.dst.replaceAll('\\', '/')
 }
+const devtoolsFile = (path: string): string =>
+    JSON.stringify(fileURLToPath(new URL(path, import.meta.url)).replaceAll('\\', '/'))
 
 export const setupFilesDevtools = async (
     nuxt: Nuxt,
@@ -33,7 +36,7 @@ export const setupFilesDevtools = async (
         handler: {
             nuxt: authenticatedHandler(
                 'snapshot',
-                fileURLToPath(new URL('./snapshot.js', import.meta.url)),
+                `import handler from ${devtoolsFile('./snapshot.js')}`,
                 secrets.environmentKey,
             ),
         },
@@ -43,7 +46,7 @@ export const setupFilesDevtools = async (
         handler: {
             nuxt: authenticatedHandler(
                 'files',
-                fileURLToPath(new URL(write ? './files-write.js' : './files-read.js', import.meta.url)),
+                `import { createFilesDevtoolsHandler } from ${devtoolsFile('./files.js')}\nconst handler = createFilesDevtoolsHandler(${write})`,
                 secrets.environmentKey,
             ),
         },

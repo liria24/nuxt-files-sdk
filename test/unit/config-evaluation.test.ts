@@ -228,3 +228,27 @@ module.exports = { failures }`,
     expect(config.failures).toEqual([error, error])
     expect(counter.count).toBe(1)
 })
+
+test('the loader resolves SDK aliases, re-evaluates referenced files and never retries an authored error', async () => {
+    const root = await directory()
+    const configPath = resolve(root, 'files.config.mjs')
+    const helper = resolve(root, 'policy.mjs')
+    await writeFile(helper, 'export const revision = 1')
+    await writeFile(
+        configPath,
+        `import { memory } from '#files-sdk/memory'
+import { revision } from './policy.mjs'
+export default { storage: { adapter: memory, prefix: String(revision) } }`,
+    )
+    const load = () => loadFilesConfig({ configPath, environments: ['production'] })
+    expect((await load())?.storage).toMatchObject({ prefix: '1' })
+    await writeFile(helper, 'export const revision = 2')
+    expect((await load())?.storage).toMatchObject({ prefix: '2' })
+    const counter = { count: 0 }
+    const error = new Error('authored config error')
+    vi.stubGlobal('filesConfigRuns', counter)
+    vi.stubGlobal('filesConfigError', error)
+    await writeFile(configPath, 'globalThis.filesConfigRuns.count++; throw globalThis.filesConfigError')
+    await expect(load()).rejects.toBe(error)
+    expect(counter.count).toBe(1)
+})

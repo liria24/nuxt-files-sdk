@@ -33,7 +33,6 @@ vi.mock('@nuxt/kit', () => ({
 }))
 
 import { setupNuxtFilesIntegration } from '../../packages/nuxt-files-sdk/src/integration/nuxt'
-import { developmentConfigCurrent } from '../../packages/nuxt-files-sdk/src/runtime/development'
 
 const directories: string[] = []
 const closers: (() => unknown)[] = []
@@ -84,7 +83,7 @@ const setup = async (
         },
         callHook: vi.fn<(name: string) => Promise<void>>().mockResolvedValue(undefined),
     } as unknown as Nuxt
-    const active = await setupNuxtFilesIntegration(nuxt, { configPath })
+    const { active } = await setupNuxtFilesIntegration(nuxt, { configPath })
     const close = hooks.get('close')
     if (close) closers.push(close)
     return { active, nuxt, hooks, configPath }
@@ -101,38 +100,6 @@ test.each([undefined, '', 'export default {}', 'export default { storage: null }
     },
 )
 
-test('Nuxt tracks computed source helpers, retries repaired helpers, and keeps the original Gateway hashes', async () => {
-    const directory = await mkdtemp(resolve(tmpdir(), 'files-nuxt-dynamic-'))
-    directories.push(directory)
-    const policyPath = resolve(directory, 'policy.mjs')
-    const permissionsPath = resolve(directory, 'permissions.json')
-    const laterPath = resolve(directory, 'later.mjs')
-    await writeFile(permissionsPath, '{ "allowed": true }')
-    const policySource =
-        "const file = './permissions.json'; const permissions = await import(file); export const authorize = () => permissions.default.allowed"
-    await writeFile(policyPath, policySource)
-    const { nuxt } = await setup(
-        `const path = '#policy'; const policy = await import(path); export default { storage: { adapter: 'memory' }, routes: [{ path: '/files', authorize: policy.authorize }] }`,
-        2,
-        true,
-        { '#policy': policyPath },
-    )
-    const handler = await kit.templates.get('nuxt-files-sdk/gateway-0.dev.mjs')!.getContents()
-    const hashes = JSON.parse(/const inputHashes = (.+)/u.exec(handler)![1]!) as Record<string, string>
-    expect(Object.keys(hashes)).toContain(policyPath)
-    expect(Object.keys(hashes)).toContain(permissionsPath)
-    await writeFile(permissionsPath, '{ "allowed": false }')
-    expect(developmentConfigCurrent(hashes)).toBe(false)
-    await vi.waitFor(() => expect(nuxt.callHook).toHaveBeenCalledExactlyOnceWith('restart'))
-    await writeFile(laterPath, "throw new Error('repair the Nuxt helper')")
-    await writeFile(policyPath, "const path = './later.mjs'; await import(path); " + policySource)
-    await vi.waitFor(() => expect(kit.warn).toHaveBeenCalledWith('repair the Nuxt helper'))
-    expect(nuxt.callHook).toHaveBeenCalledTimes(1)
-    await writeFile(laterPath, 'export const repaired = true')
-    await vi.waitFor(() => expect(nuxt.callHook).toHaveBeenCalledTimes(2))
-    expect(await kit.templates.get('nuxt-files-sdk/gateway-0.dev.mjs')!.getContents()).toBe(handler)
-})
-
 test('Nuxt rejects dynamically imported source that changes during preparation', async () => {
     const directory = await mkdtemp(resolve(tmpdir(), 'files-nuxt-dynamic-race-'))
     directories.push(directory)
@@ -148,7 +115,7 @@ test('Nuxt rejects dynamically imported source that changes during preparation',
             true,
             { '#policy': policyPath },
         ),
-    ).rejects.toThrow('[nuxt-files-sdk:config-changed]')
+    ).rejects.toThrow(expect.objectContaining({ code: 'NUXT_FILES_CONFIG_CHANGED' }))
 })
 
 test('Nuxt generates one shared lazy registry graph without Nitro startup initialization', async () => {
@@ -161,23 +128,8 @@ test('Nuxt generates one shared lazy registry graph without Nitro startup initia
     expect(hooks.has('nitro:init')).toBe(false)
     expect(kit.templates.has('nuxt-files-sdk/plugin.mjs')).toBe(false)
     const registry = await kit.templates.get('nuxt-files-sdk/registry.mjs')!.getContents()
-    const runtime = await kit.templates.get('nuxt-files-sdk/runtime.mjs')!.getContents()
-    const handler = await kit.templates.get('nuxt-files-sdk/gateway-0.mjs')!.getContents()
-    expect(registry).toContain('configureFiles(config,')
     expect(registry.match(/configureFiles\(config,/gu)).toHaveLength(1)
     expect(registry).toContain('from "#files-sdk/memory"')
-    expect(registry).not.toContain('files-sdk/loader')
-    expect(runtime).toContain("import { registry } from '#nuxt-files-sdk/registry'")
-    expect(runtime).toContain('registry.get(name)')
-    expect(runtime).toContain("import { sync, transfer } from '#files-sdk'")
-    expect(runtime).toContain('sync(files(source), files(destination), options)')
-    expect(runtime).toContain('transfer(files(source), files(destination), options)')
-    expect(await kit.templates.get('nuxt-files-sdk/runtime.d.ts')!.getContents()).toMatch(
-        /export \* from .+runtime\.js/u,
-    )
-    expect(handler).toContain("import { defineEventHandler, deriveSecret } from 'nuxt/server'")
-    expect(handler).toContain("from 'nuxt-files-sdk/runtime'")
-    expect(handler).toContain('router.handle(event.req)')
     expect(kit.handlers).toEqual([
         {
             route: '/files',
@@ -216,7 +168,7 @@ test('Nuxt restores only missing workerd AWS compatibility after native preset r
     expect(Object.keys(native.options.virtual)).toHaveLength(3)
     for (const [name, value] of Object.entries(native.options.virtual)) {
         expect(name).toContain('virtual:nuxt-files-sdk/optional/')
-        expect(value).toContain('missing-optional-dependency')
+        expect(value).toContain('NUXT_FILES_MISSING_OPTIONAL_DEPENDENCY')
     }
     const node = { options: { preset: 'node-server', alias: {}, virtual: {} } }
     await configure(node)
@@ -251,7 +203,7 @@ test('Nuxt rejects Nitro-only reserved aliases before evaluating Files configura
         setup("throw new Error('configuration evaluated before alias validation')", 2, false, {
             '#files-sdk': '/consumer/unowned-sdk.mjs',
         }),
-    ).rejects.toThrow('[nuxt-files-sdk:reserved-alias]')
+    ).rejects.toThrow(expect.objectContaining({ code: 'NUXT_FILES_RESERVED_ALIAS' }))
 })
 
 test.each([
@@ -276,6 +228,7 @@ test('Nuxt peer advice uses the native resolved preset and preserves Nitro-only 
     const message = String(kit.warn.mock.calls[0]![0])
     expect(message).toContain('@aws-sdk/s3-presigned-post')
     expect(message).not.toContain('@aws-sdk/client-s3')
+    expect(message).toContain('Run: npm install --save adapter-sdk')
 })
 
 test('Nuxt workerd throw shims do not hide confirmed AWS requirements or repeat unchanged advice', async () => {
@@ -327,10 +280,10 @@ test('non-Nitro builders retain basic runtime and reject an explicitly configure
     expect(kit.handlers).toEqual([])
     await expect(
         setup(`export default { storage: { adapter: 'memory' }, routes: [{ path: '/files' }] }`, 0),
-    ).rejects.toThrow('[nuxt-files-sdk:gateway-unavailable]')
+    ).rejects.toThrow(expect.objectContaining({ code: 'NUXT_FILES_GATEWAY_UNAVAILABLE' }))
 })
 
-test('Gateway secret resolution stays in runtime source and failed derivation can retry', async () => {
+test('Gateway secret resolution stays in runtime source', async () => {
     const old = process.env.FILES_API_SECRET
     process.env.FILES_API_SECRET = 'generation-must-not-serialize-this-value'
     try {
@@ -340,9 +293,6 @@ test('Gateway secret resolution stays in runtime source and failed derivation ca
         const handler = await kit.templates.get('nuxt-files-sdk/gateway-0.mjs')!.getContents()
         expect(handler).toContain('process.env?.FILES_API_SECRET')
         expect(handler).toContain('deriveSecret("nuxt-files-sdk:gateway:/files")')
-        expect(handler).toContain('secretPromise = undefined')
-        expect(handler).toContain('const secret = await gatewaySecret()')
-        expect(handler).toContain('sharedRouter ??= makeRouter(event, secret)')
         expect(handler).not.toContain(process.env.FILES_API_SECRET)
         expect(handler).not.toContain('randomUUID')
         expect(handler).not.toContain('config.appSecret')

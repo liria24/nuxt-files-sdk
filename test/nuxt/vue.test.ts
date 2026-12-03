@@ -5,7 +5,7 @@ import { expect, test } from 'vite-plus/test'
 
 import { fixtureDirectory, runFixture, startFixtureServer } from '../utils/fixture'
 
-test('[NUXT-002][TYPE-018] Nuxt 4 with Nitro v3 typechecks and builds native Vue composable auto-imports', async () => {
+test('Nuxt 4 with Nitro v3 typechecks and builds native Vue composable auto-imports', async () => {
     await expect(runFixture('nuxt4-vue')).resolves.toBeUndefined()
     const output = await readFile(resolve(fixtureDirectory('nuxt4-vue'), '.output/nitro.json'), 'utf8')
     expect(JSON.parse(output).versions.nitro).toMatch(/^3\./u)

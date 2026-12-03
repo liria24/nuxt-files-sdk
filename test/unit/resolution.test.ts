@@ -25,7 +25,7 @@ const makePackage = async (root: string, name: string, version: string, exports:
 }
 afterAll(() => Promise.all(directories.map((directory) => rm(directory, { recursive: true, force: true }))))
 
-test('[RESOLVE-001] resolves the owned SDK and respects public export conditions without logging', async () => {
+test('resolves the owned SDK and respects public export conditions without logging', async () => {
     const root = await mkdtemp(resolve(tmpdir(), 'files 解決 '))
     directories.push(root)
     const owner = resolve(root, 'node_modules/nuxt-files-sdk')
@@ -41,7 +41,9 @@ test('[RESOLVE-001] resolves the owned SDK and respects public export conditions
     expect(sdk.manifest.version).toBe('2.6.2')
     expect(Object.keys(sdkAliases(sdk))).toEqual(['#files-sdk/versioning', '#files-sdk'])
     expect(sdkTypePaths(sdk)['#files-sdk']?.[0]).toContain('/index.d.ts')
-    expect(() => registerSdkAliases({ '#files-sdk': '/unrelated-sdk.js' }, sdk)).toThrow('reserved-alias')
+    expect(() => registerSdkAliases({ '#files-sdk': '/unrelated-sdk.js' }, sdk)).toThrow(
+        expect.objectContaining({ code: 'NUXT_FILES_RESERVED_ALIAS' }),
+    )
     expect(sdkEntry(sdk, 'files-sdk', ['browser', 'import'])).toBe(resolve(owned, 'browser.js').replaceAll('\\', '/'))
     expect(sdkEntry(sdk, 'files-sdk', ['types', 'import'])).toContain('/index.d.ts')
     expect(sdkEntry(sdk, 'files-sdk', ['node', 'require'])).toContain('/index.cjs')
