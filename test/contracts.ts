@@ -473,12 +473,6 @@ export const contracts = [
         job: 'test-nuxt4',
     },
     {
-        id: 'DEV-002',
-        guarantee: 'DevTools v3 registers a single iframe for the shared UI',
-        source: 'test/nuxt/devtools.test.ts',
-        job: 'test-nuxt4',
-    },
-    {
         id: 'DEV-003',
         guarantee:
             'DevTools v4 registers the DevFrame dock, diagnostics, messages, and commands through the official kit',

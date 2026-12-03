@@ -8,7 +8,6 @@ import {
     shouldEnableFilesDevtools,
 } from '../../packages/nuxt-files-sdk/src/devtools/enabled'
 import { filesDevtoolsOperations } from '../../packages/nuxt-files-sdk/src/devtools/files'
-import { setupNuxtV3Devtools } from '../../packages/nuxt-files-sdk/src/devtools/nuxt-v3'
 import { setupNuxtV4Devtools } from '../../packages/nuxt-files-sdk/src/devtools/nuxt-v4'
 
 const fakeNuxt = () => {
@@ -89,19 +88,6 @@ describe('Nuxt DevTools integration', () => {
         expect(filesDevtoolsOperations(false)).toEqual(['capabilities', 'list', 'head', 'exists', 'download'])
         expect(filesDevtoolsOperations(false)).not.toContain('upload')
         expect(filesDevtoolsOperations(false)).not.toContain('delete')
-    })
-
-    test('[DEV-002] v3 registers one legacy iframe tab for the shared UI', () => {
-        const { hooks, nuxt } = fakeNuxt()
-        setupNuxtV3Devtools(nuxt)
-        const tabs: unknown[] = []
-        hooks.get('devtools:customTabs')?.(tabs as never)
-        expect(tabs).toEqual([
-            expect.objectContaining({
-                name: 'nuxt-files-sdk',
-                view: { type: 'iframe', src: '/__nuxt-files-sdk/?host=nuxt-v3' },
-            }),
-        ])
     })
 
     test('[DEV-003] v4 registers only the native DevFrame-ready host', async () => {

@@ -11,6 +11,7 @@ export default defineNuxtConfig({
     devtools: { enabled: true },
 
     modules: [
+        '@nuxt/devtools',
         '@nuxtjs/i18n',
         '@nuxt/fonts',
         '@nuxtjs/sitemap',

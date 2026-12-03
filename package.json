@@ -44,7 +44,7 @@
         "test:package": "vp test run --project artifact"
     },
     "devDependencies": {
-        "@nuxt/devtools": "3.4.4",
+        "@nuxt/devtools": "4.3.0",
         "@nuxt/schema": "^4.7.1",
         "@nuxt/test-utils": "^4.4.0",
         "files-sdk": "^3.2.1",
