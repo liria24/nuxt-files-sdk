@@ -13,9 +13,11 @@ export const cleanTypeContracts = async (directory: string): Promise<void> => {
     }
 }
 
+const escapeRegExp = (value: string): string => value.replaceAll(/[\\^$.*+?()[\]{}|]/gu, '\\$&')
+
 const expectDocumented = (source: string, names: string[]): void => {
     for (const name of names) {
-        const declaration = `\\*/\\s*(?:export\\s+)?(?:declare\\s+)?(?:const\\s+|function\\s+|interface\\s+)?${name.replace(/\$/g, '\\$')}\\b`
+        const declaration = `\\*/\\s*(?:export\\s+)?(?:declare\\s+)?(?:const\\s+|function\\s+|interface\\s+)?${escapeRegExp(name)}\\b`
         expect(source, name).toMatch(new RegExp(declaration, 'u'))
     }
 }
