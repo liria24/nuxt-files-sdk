@@ -7,13 +7,11 @@ import {
     defineNuxtModule,
     getNuxtModuleVersion,
     resolveModule,
-    resolveServerVariant,
     useLogger,
 } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 
 import { filesDevtoolsWriteEnabled, shouldEnableFilesDevtools, type FilesDevtoolsOptions } from './devtools/enabled'
-import { filesBuilderCapabilities } from './integration/capabilities'
 import { moduleMeta } from './meta'
 
 /** Options for the Nuxt Files SDK module. */
@@ -37,7 +35,7 @@ export default defineNuxtModule<ModuleOptions>({
             nuxt.runWithContext(async () => {
                 const { setupNuxtFilesIntegration } = await import('./integration/nuxt')
                 const configPath = resolve(nuxt.options.rootDir, options.config)
-                const active = await setupNuxtFilesIntegration(nuxt, { configPath })
+                const { active, nitro } = await setupNuxtFilesIntegration(nuxt, { configPath })
                 addServerImports([
                     {
                         name: 'defineFilesConfig',
@@ -57,16 +55,9 @@ export default defineNuxtModule<ModuleOptions>({
                 }
 
                 if (!active) return
-                const capabilities = filesBuilderCapabilities(
-                    resolveServerVariant<'nuxt' | 'nitro2' | 'nitro3'>({
-                        nuxt: 'nuxt',
-                        nitro2: 'nitro2',
-                        nitro3: 'nitro3',
-                    }),
-                )
-
                 if (shouldEnableFilesDevtools(nuxt.options.dev, options.devtools, nuxt.options.devtools)) {
-                    if (!capabilities.devtools) {
+                    // Files DevTools reads the registry snapshot from the Nitro worker.
+                    if (!nitro) {
                         useLogger('nuxt-files-sdk').warn(
                             '[nuxt-files-sdk:devtools-unavailable] Files DevTools is unavailable with this server builder. Basic Files runtime remains enabled.',
                         )

@@ -18,7 +18,6 @@ test('adapter import assumptions match the owned SDK, including injected-client 
     for (const adapter of PROVIDER_NAMES) {
         for (const requirement of subpathDependencies(sdk, `files-sdk/${adapter}`)) {
             expect(requirement.necessity, adapter).toBe('required')
-            expect(requirement.stage, adapter).toBe('import')
         }
     }
     expect(subpathDependencies(sdk, 'files-sdk/tracing').map((entry) => entry.dependency)).toContain(

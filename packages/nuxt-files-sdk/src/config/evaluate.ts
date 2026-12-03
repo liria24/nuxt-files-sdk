@@ -42,7 +42,7 @@ const normalize = (path: string) => {
     return process.platform === 'win32' ? normalized.toLowerCase() : normalized
 }
 
-/** Create one fresh source graph per c12 load, retaining Jiti's resolver and compiler. */
+/** Create one fresh source graph per config load, retaining Jiti's resolver and compiler. */
 export const createFilesConfigEvaluator = async ({ alias, nativeRoots, onSource }: ConfigEvaluatorOptions) => {
     const { createJiti } = await import('jiti')
     const cache: ModuleCache = Object.create(null)

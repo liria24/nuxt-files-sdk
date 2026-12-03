@@ -2,7 +2,8 @@ import type { ProviderSlug } from 'files-sdk'
 import { getProvider, listEnvVars } from 'files-sdk/providers'
 
 import { normalizeFilesConfig } from '../runtime/normalize'
-import type { FilesConfigLoaderOptions } from './load'
+import { loadFilesConfig, readFilesConfigSource, type FilesConfigLoaderOptions } from './load'
+import { pruneFilesConfigSource } from './prune'
 
 export const selectedAdapters = (config: unknown, entries = normalizeFilesConfig(config)): ProviderSlug[] => {
     const adapters = [
@@ -69,8 +70,6 @@ export const providerCode = (adapters: ProviderSlug[]): { imports: string; facto
 })
 
 export const prepareFilesConfig = async (options: FilesConfigLoaderOptions) => {
-    const { loadFilesConfig, readFilesConfigSource } = await import('./load')
-    const { pruneFilesConfigSource } = await import('./prune')
     const original = await readFilesConfigSource(options.configPath)
     if (original === undefined) {
         options.onUnconfigured?.()

@@ -4,12 +4,17 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { resolveModulePath } from 'exsolve'
-import { getPackageInfoSync, resolveModule } from 'local-pkg'
 import { exports as resolveExports } from 'resolve.exports'
 
-export type PackageManifest = NonNullable<ReturnType<typeof getPackageInfoSync>>['packageJson'] & {
+export interface PackageManifest {
     name: string
     version: string
+    main?: string
+    exports?: unknown
+    dependencies?: Record<string, string>
+    optionalDependencies?: Record<string, string>
+    peerDependencies?: Record<string, string>
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>
 }
 
 export interface PackageInfo {
@@ -18,25 +23,16 @@ export interface PackageInfo {
     root: string
 }
 
-const packageName = (specifier: string): string =>
+/** The package name of a bare specifier, including its scope. */
+export const packageName = (specifier: string): string =>
     specifier
         .split('/')
         .slice(0, specifier.startsWith('@') ? 2 : 1)
         .join('/')
 
-/** Resolve first to keep local-pkg silent when an optional dependency is absent. */
+/** Find a package's manifest from its importer; a package can expose only subpaths, so never resolve its root. */
 export const packageInfo = (specifier: string, from: URL): PackageInfo | undefined => {
     const name = packageName(specifier)
-    const entry = resolveModule(specifier, { paths: [from.href] })
-    if (entry) {
-        const info = getPackageInfoSync(entry)
-        if (info?.packageJson.name === name) {
-            const manifestPath = realpathSync(info.packageJsonPath)
-            const manifest = { ...info.packageJson, name, version: info.version ?? '' }
-            return { manifest, manifestPath, root: dirname(manifestPath) }
-        }
-    }
-    // A package can expose only subpaths. Failed root resolution does not prove absence.
     for (const directory of createRequire(from).resolve.paths(name) ?? []) {
         const path = join(directory, name, 'package.json')
         if (!existsSync(path)) continue
@@ -47,7 +43,6 @@ export const packageInfo = (specifier: string, from: URL): PackageInfo | undefin
     }
     return undefined
 }
-
 export const resolvePackage = (
     specifier: string,
     from: URL,

@@ -83,7 +83,7 @@ const setup = async (
         },
         callHook: vi.fn<(name: string) => Promise<void>>().mockResolvedValue(undefined),
     } as unknown as Nuxt
-    const active = await setupNuxtFilesIntegration(nuxt, { configPath })
+    const { active } = await setupNuxtFilesIntegration(nuxt, { configPath })
     const close = hooks.get('close')
     if (close) closers.push(close)
     return { active, nuxt, hooks, configPath }
@@ -228,6 +228,7 @@ test('Nuxt peer advice uses the native resolved preset and preserves Nitro-only 
     const message = String(kit.warn.mock.calls[0]![0])
     expect(message).toContain('@aws-sdk/s3-presigned-post')
     expect(message).not.toContain('@aws-sdk/client-s3')
+    expect(message).toContain('Run: npm install --save adapter-sdk')
 })
 
 test('Nuxt workerd throw shims do not hide confirmed AWS requirements or repeat unchanged advice', async () => {

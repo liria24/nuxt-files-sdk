@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { satisfies } from 'verkit'
 
 import type { DependencyRequirement } from './dependencies'
-import { resolvePackage, sdkEntry, type PackageInfo } from './resolve'
+import { packageName, resolvePackage, sdkEntry, type PackageInfo } from './resolve'
 
 export interface DependencyDiagnostic extends DependencyRequirement {
     status: 'satisfied' | 'missing' | 'incompatible' | 'unresolved' | 'unknown'
@@ -19,11 +19,7 @@ export const diagnoseDependencies = (
     shims: readonly string[] = [],
 ): DependencyDiagnostic[] =>
     requirements.map((requirement) => {
-        const name = requirement.dependency
-            .split('/')
-            .slice(0, requirement.dependency.startsWith('@') ? 2 : 1)
-            .join('/')
-        const range = sdk.manifest.peerDependencies?.[name]
+        const range = sdk.manifest.peerDependencies?.[packageName(requirement.dependency)]
         const base = { ...requirement, ...(range ? { range } : {}) }
         if (requirement.necessity !== 'required') return { ...base, status: 'unknown' }
         if (
@@ -50,25 +46,25 @@ export const diagnoseDependencies = (
         }
     })
 
-/** The caller retains state across setup, generation and internal worker restarts. */
-export const reportDependencyIssues = (
+export interface DependencyIssues {
+    message: string
+    /** Installable `name@range` specifiers for missing or incompatible dependencies. */
+    packages: string[]
+}
+
+/** Return confirmed problems not yet reported; the caller retains `previous` across restarts. */
+export const dependencyIssues = (
     diagnostics: DependencyDiagnostic[],
     previous: Set<string>,
-    warn: (message: string) => void,
-): void => {
-    const issues = diagnostics.filter(
-        (entry) =>
-            entry.necessity === 'required' &&
-            (entry.status === 'missing' || entry.status === 'incompatible' || entry.status === 'unresolved'),
-    )
-    const current = new Set(
-        issues.map((entry) =>
-            JSON.stringify([entry.storage, entry.subpath, entry.dependency, entry.status, entry.range, entry.version]),
-        ),
-    )
-    const fresh = issues.filter(
-        (entry) =>
-            !previous.has(
+): DependencyIssues | undefined => {
+    const issues = new Map(
+        diagnostics
+            .filter(
+                (entry) =>
+                    entry.necessity === 'required' &&
+                    (entry.status === 'missing' || entry.status === 'incompatible' || entry.status === 'unresolved'),
+            )
+            .map((entry) => [
                 JSON.stringify([
                     entry.storage,
                     entry.subpath,
@@ -77,23 +73,28 @@ export const reportDependencyIssues = (
                     entry.range,
                     entry.version,
                 ]),
-            ),
+                entry,
+            ]),
     )
+    const fresh = [...issues].filter(([key]) => !previous.has(key)).map(([, entry]) => entry)
     previous.clear()
-    for (const key of current) previous.add(key)
-    if (!fresh.length) return
-    warn(
-        `[nuxt-files-sdk:dependencies] ${[
-            ...new Set(
-                fresh.map((entry) => {
-                    const scope = entry.storage === undefined ? entry.subpath : `${entry.storage} (${entry.subpath})`
-                    return `${scope}: ${entry.dependency} ${entry.status}${entry.version ? ` (${entry.version})` : ''}; ${entry.status === 'unresolved' ? 'check its public exports and aliases' : `install a version matching ${entry.range}`}`
-                }),
-            ),
-        ].join('\n')}`,
-    )
+    for (const key of issues.keys()) previous.add(key)
+    if (!fresh.length) return undefined
+    const lines = fresh.map((entry) => {
+        const scope = entry.storage === undefined ? entry.subpath : `${entry.storage} (${entry.subpath})`
+        const advice =
+            entry.status === 'unresolved'
+                ? 'check its public exports and aliases'
+                : `install a version matching ${entry.range}`
+        return `${scope}: ${entry.dependency} ${entry.status}${entry.version ? ` (${entry.version})` : ''}; ${advice}`
+    })
+    const packages = fresh
+        .filter((entry) => entry.status !== 'unresolved')
+        .map((entry) =>
+            entry.range ? `${packageName(entry.dependency)}@${entry.range}` : packageName(entry.dependency),
+        )
+    return { message: [...new Set(lines)].join('\n'), packages: [...new Set(packages)] }
 }
-
 const sessions = new Map<string, Set<string>>()
 export const dependencySession = (root: string): Set<string> => {
     let state = sessions.get(root)

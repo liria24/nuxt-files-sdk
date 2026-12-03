@@ -145,7 +145,7 @@ describe('provider generation', () => {
         ).toEqual(expected.slice(1))
     })
 
-    test('regenerates AWS shims after Nuxt clears its build directory', async () => {
+    test('standalone Nitro 2 aliases missing AWS engines to throwing virtual modules and regenerates its runtime', async () => {
         const directory = await mkdtemp(resolve(tmpdir(), 'nuxt-files-sdk-aws-shims-'))
         temporaryDirectories.push(directory)
         const configPath = resolve(directory, 'files.config.mjs')
@@ -165,17 +165,14 @@ describe('provider generation', () => {
         await setupNitroFilesIntegration(nitro, { configPath, environments: ['production'] })
         const aliases = Object.entries(nitro.options.alias ?? {}).filter(([name]) => name.startsWith('@aws-sdk/'))
         expect(aliases).toHaveLength(4)
-        for (const [dependency, path] of aliases) {
-            expect(await readFile(path, 'utf8')).toContain(dependency)
+        for (const [dependency, id] of aliases) {
+            expect(nitro.options.virtual?.[id]).toContain(dependency)
         }
 
         await rm(resolve(directory, '.nuxt/nuxt-files-sdk'), { recursive: true, force: true })
         await hook.mock.calls[0]![1]({})
-        for (const [dependency, path] of aliases) {
-            expect(await readFile(path, 'utf8')).toContain(dependency)
-        }
+        expect(await readFile(nitro.options.plugins[0]!, 'utf8')).toContain('files-sdk/r2')
     })
-
     test('skips an environment-only config outside its environment', async () => {
         const config = defineFilesConfig({ $test: { storage: { adapter: 'memory' } } })
         expect(selectedAdapters(config.$test)).toEqual(['memory'])
@@ -208,7 +205,7 @@ describe('provider generation', () => {
         await writeFile(typesPath, 'stale declarations')
         const types = { tsConfig: { include: [] as string[] } }
         await hook.mock.calls[0]![1](types)
-        expect(types.tsConfig.include).toContain(typesPath)
+        expect(types.tsConfig.include).toContain(typesPath.replaceAll('\\', '/'))
         expect(await readFile(typesPath, 'utf8')).toBe(declarations)
     })
 

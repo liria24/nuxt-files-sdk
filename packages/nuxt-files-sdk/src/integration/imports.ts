@@ -6,7 +6,7 @@ import { resolveModulePath } from 'exsolve'
 import { parseSync } from 'oxc-parser'
 
 import type { DependencyRequirement } from './dependencies'
-import { sdkEntry, type PackageInfo } from './resolve'
+import { packageName, sdkEntry, type PackageInfo } from './resolve'
 
 /** Follow local and Layer imports from their actual importer, without discovering/merging configs. */
 export const configSources = (filename: string, aliases: Record<string, string> = {}) => {
@@ -73,13 +73,7 @@ export const subpathDependencies = (sdk: PackageInfo, subpath: string): Dependen
         seen.add(filename)
         for (const specifier of sourceImports(filename, readFileSync(filename, 'utf8'))) {
             if (specifier.startsWith('.')) visit(resolve(dirname(filename), specifier))
-            else {
-                const name = specifier
-                    .split('/')
-                    .slice(0, specifier.startsWith('@') ? 2 : 1)
-                    .join('/')
-                if (sdk.manifest.peerDependencies?.[name]) found.add(specifier)
-            }
+            else if (sdk.manifest.peerDependencies?.[packageName(specifier)]) found.add(specifier)
         }
     }
     visit(sdkEntry(sdk, subpath))
@@ -87,7 +81,6 @@ export const subpathDependencies = (sdk: PackageInfo, subpath: string): Dependen
         subpath,
         dependency,
         necessity: 'required',
-        stage: 'import',
         reason: 'Static public SDK import',
     }))
 }
